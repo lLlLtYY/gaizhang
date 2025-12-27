@@ -25,7 +25,30 @@ def page_cloud_gallery():
     if "selected_date" not in st.session_state:
         st.session_state["selected_date"] = None
 
-    # --- 2. 获取数据 ---
+    # --- 2. 核心修复：时区强力校正函数 ---
+    def fix_timezone_bug(iso_timestamp):
+        """
+        输入: "2025-12-23T16:00:00.000Z" (UTC)
+        输出: "2025-12-24" (北京时间)
+        原理: 强制 +8 小时，修复日历组件少一天的 Bug
+        """
+        if not iso_timestamp:
+            return None
+        try:
+            # 1. 解析 ISO 时间字符串
+            # replace("Z", "+00:00") 是为了兼容 Python 的解析器
+            dt_utc = datetime.datetime.fromisoformat(iso_timestamp.replace("Z", "+00:00"))
+            
+            # 2. 加上 8 小时 (北京时间 UTC+8)
+            dt_local = dt_utc + datetime.timedelta(hours=8)
+            
+            # 3. 返回正确的日期字符串
+            return dt_local.strftime("%Y-%m-%d")
+        except Exception:
+            # 如果解析失败，回退到简单截取（防止报错）
+            return iso_timestamp.split("T")[0]
+
+    # --- 3. 获取数据 ---
     def get_existing_dates():
         try:
             response = s3.list_objects_v2(Bucket=bucket_name, Delimiter='/')
@@ -51,54 +74,60 @@ def page_cloud_gallery():
     col_ctrl, col_info = st.columns([1, 3])
     
     with col_ctrl:
-        # 这里的 popover 会生成一个按钮
         with st.popover("📅 开启时光机 (选日期)", use_container_width=True):
             st.markdown("### 选择一天 ❤️")
             
-            # --- 准备日历数据 (使用内置颜色美化) ---
+            # --- 准备日历数据 ---
             calendar_events = []
             for date_str in active_dates:
                 calendar_events.append({
-                    "title": "❤️",  # 直接显示心形
+                    "title": "❤️", 
                     "start": date_str,
                     "allDay": True,
-                    "color": "#FF4B4B", # 强制设定红色背景
-                    "textColor": "white",
-                    "display": "block" 
+                    "backgroundColor": "#FF4B4B",
+                    "borderColor": "#FF4B4B",
+                    "display": "block",
+                    "textColor": "white"
                 })
 
             calendar_options = {
                 "headerToolbar": {"left": "title", "center": "", "right": "prev,next"},
                 "initialView": "dayGridMonth",
-                "aspectRatio": 1.5, # 宽高比：让日历扁一点，好看点
-                "selectable": True, # 允许点击
-                # 🔥【关键修复1】强制使用本地时区，拒绝UTC转换 🔥
-                "timeZone": "local", 
+                # 保持 1.8 比例，防止细长
+                "aspectRatio": 1.8,
+                "contentHeight": "auto",
+                "selectable": True,
             }
 
             # --- 渲染日历 ---
             cal_data = calendar(events=calendar_events, options=calendar_options, callbacks=['dateClick', 'eventClick'], key="popover_cal")
             
-            # --- 交互逻辑 (调试用) ---
-            # 如果需要看原始数据，可以把下面这行取消注释
-            # st.write(cal_data) 
-
             new_date = None
             
-            # 🔥【关键修复2】只读取 String 字段，绝对精准 🔥
+            # 🔥🔥🔥 修复逻辑应用点 🔥🔥🔥
             
             # 情况A: 点击了红心 (Event)
             if cal_data.get("eventClick"):
                 e = cal_data["eventClick"]["event"]
-                # 优先拿 startStr (它是单纯的字符串 '2023-12-25')
-                # 绝对不要用 start (它是时间戳，会导致时区问题)
-                new_date = e.get("startStr")
+                # Event 通常 startStr 是准的，如果不行就用 start 走校正
+                raw_date = e.get("startStr") or e.get("start")
+                # 如果是 ISO 格式 (带T)，就走校正
+                if "T" in str(raw_date):
+                    new_date = fix_timezone_bug(raw_date)
+                else:
+                    new_date = raw_date
             
             # 情况B: 点击了空白格子 (Date)
             elif cal_data.get("dateClick"):
                 d = cal_data["dateClick"]
-                # 优先拿 dateStr
-                new_date = d.get("dateStr")
+                # 优先找 dateStr (虽然你说没有)，没有就找 date 并校正
+                raw_date = d.get("dateStr") or d.get("date")
+                
+                if "T" in str(raw_date):
+                    # 只要看见 T，说明是 UTC 时间，必须 +8 小时
+                    new_date = fix_timezone_bug(raw_date)
+                else:
+                    new_date = raw_date
 
             # 执行跳转
             if new_date and new_date != st.session_state["selected_date"]:
@@ -169,11 +198,3 @@ def page_cloud_gallery():
             <p>点击上方按钮，回到那一天</p>
         </div>
         """, unsafe_allow_html=True)
-
-    # ==========================================
-    # 🐛 调试区域 (如果还有bug，请截图这一块给我)
-    # ==========================================
-    with st.expander("🛠️ 调试信息 (如果日期不对请点我)", expanded=False):
-        st.write("当前选中的日期:", st.session_state["selected_date"])
-        if 'cal_data' in locals() and cal_data:
-            st.json(cal_data) # 这会把日历返回的所有原始数据打印出来
