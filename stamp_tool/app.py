@@ -15,7 +15,7 @@ if check_password():
     st.sidebar.title("🚀 功能导航")
     
     # 你可以在这里随意加新的页面选项
-    page = st.sidebar.radio("去往:", ["📝 文档盖章", "💖 恋爱时光轴"])
+    page = st.sidebar.radio("去往:", ["📝 文档盖章", "💖 恋爱时光"])
     
     st.sidebar.divider()
     
@@ -23,5 +23,5 @@ if check_password():
     if page == "📝 文档盖章":
         page_stamp_tool()
         
-    elif page == "💖 恋爱时光轴":
+    elif page == "💖 恋爱时光":
         page_cloud_gallery()

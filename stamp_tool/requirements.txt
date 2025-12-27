@@ -2,3 +2,4 @@ streamlit
 Pillow
 pymupdf
 boto3
+streamlit-calendar
