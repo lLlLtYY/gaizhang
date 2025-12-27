@@ -1,84 +1,204 @@
 import streamlit as st
 from PIL import Image
 import io
+import fitz  # PyMuPDF，处理PDF的核心库
+import os    # 用于检查本地文件是否存在
 
-# 设置网页标题和图标
-st.set_page_config(page_title="在线盖章工具", page_icon="📝")
+# ================================
+# 1. 页面配置与密码保护
+# ================================
+st.set_page_config(page_title="云端盖章工具", page_icon="📝", layout="wide")
 
-st.title("📱 简易文档盖章工具")
-st.write("上传文档和印章，在线合成。")
+def check_password():
+    """密码校验逻辑"""
+    if "password_correct" not in st.session_state:
+        st.session_state["password_correct"] = False
 
-# --- 步骤 1: 上传文件 ---
-col1, col2 = st.columns(2)
-with col1:
-    doc_file = st.file_uploader("1. 上传文档 (底图)", type=["png", "jpg", "jpeg"])
-with col2:
-    stamp_file = st.file_uploader("2. 上传印章 (透明底)", type=["png"])
+    if st.session_state["password_correct"]:
+        return True
 
-if doc_file and stamp_file:
-    # --- 步骤 2: 读取图片 ---
-    try:
-        # 打开图片并转换为 RGBA (处理透明度)
-        base_img = Image.open(doc_file).convert("RGBA")
-        stamp_img = Image.open(stamp_file).convert("RGBA")
+    # 输入框
+    st.markdown("### 🔒 访问受限")
+    pwd_input = st.text_input("请输入访问密码", type="password", key="password_input")
+    
+    # 验证逻辑
+    if pwd_input:
+        # 注意：需要在 Streamlit Cloud 的 Secrets 里配置 app_password
+        # 如果你在本地运行，没有配置 secrets，可以把下面这行改成 if pwd_input == "123456": 用于测试
+        if "app_password" in st.secrets and pwd_input == st.secrets["app_password"]:
+            st.session_state["password_correct"] = True
+            st.rerun() # 密码正确，刷新页面进入
+        elif "app_password" not in st.secrets:
+            st.warning("⚠️ 尚未配置密码 (Secrets)，请在后台设置 app_password")
+        else:
+            st.error("😕 密码错误")
+            
+    return False
+
+# ================================
+# 2. 主程序逻辑
+# ================================
+
+if check_password():
+    st.title("☁️ 内部专用文档盖章工具")
+    st.caption("支持图片与 PDF · 自动加载云端默认印章 · 隐私保护")
+
+    # --- 侧边栏：文件管理 ---
+    with st.sidebar:
+        st.header("📂 文件控制台")
+        
+        # 1. 上传待盖章文件
+        doc_file = st.file_uploader("1. 上传文档 (底图)", type=["png", "jpg", "jpeg", "pdf"])
         
         st.divider()
-        st.subheader("🛠️ 调整印章设置")
-
-        # --- 步骤 3: 交互式控件 (这是 Web App 最强的地方) ---
         
-        # 3.1 调整印章大小
-        # 默认印章宽度为文档宽度的 1/4
-        default_scale = 0.25 
-        scale = st.slider("印章大小缩放", min_value=0.05, max_value=1.0, value=default_scale, step=0.01)
+        # 2. 印章选择逻辑
+        st.subheader("印章设置")
+        uploaded_stamp = st.file_uploader("临时上传新印章 (可选)", type=["png"], help="如果不传，将自动使用系统默认印章")
         
-        # 计算调整后的大小
-        stamp_ratio = stamp_img.height / stamp_img.width
-        new_width = int(base_img.width * scale)
-        new_height = int(new_width * stamp_ratio)
-        stamp_resized = stamp_img.resize((new_width, new_height))
+        # 确定最终使用的印章
+        stamp_img = None
+        DEFAULT_STAMP_PATH = "default_stamp.png" # 你的默认印章文件名
 
-        # 3.2 调整印章位置
-        # 使用滑块控制 X 和 Y 坐标（百分比形式，适配不同分辨率）
-        col_x, col_y = st.columns(2)
-        with col_x:
-            pos_x_percent = st.slider("左右位置 (X)", 0.0, 1.0, 0.8) # 默认靠右
-        with col_y:
-            pos_y_percent = st.slider("上下位置 (Y)", 0.0, 1.0, 0.8) # 默认靠下
+        if uploaded_stamp:
+            # A计划：用户传了新的
+            try:
+                stamp_img = Image.open(uploaded_stamp).convert("RGBA")
+                st.success("✅ 使用本次上传的印章")
+            except:
+                st.error("印章文件损坏")
+        elif os.path.exists(DEFAULT_STAMP_PATH):
+            # B计划：使用仓库里的默认印章
+            try:
+                stamp_img = Image.open(DEFAULT_STAMP_PATH).convert("RGBA")
+                st.info("ℹ️ 已加载云端默认印章")
+            except:
+                st.error("默认印章文件读取失败")
+        else:
+            # C计划：啥都没有
+            st.warning("⚠️ 未找到印章！请上传或在仓库中放入 default_stamp.png")
 
-        # 将百分比转换为实际像素坐标
-        # 限制坐标范围，防止印章完全跑出画面
-        max_x = base_img.width - stamp_resized.width
-        max_y = base_img.height - stamp_resized.height
-        
-        pos_x = int(max_x * pos_x_percent)
-        pos_y = int(max_y * pos_y_percent)
+    # --- 核心处理区域 ---
+    if doc_file and stamp_img:
+        try:
+            # 1. 识别文件类型
+            file_type = doc_file.type
+            is_pdf = "pdf" in file_type
+            
+            # 2. 准备预览图 (Preview)
+            preview_img = None  # 这是一个 PIL Image 对象
+            pdf_doc = None      # 这是一个 PyMuPDF 对象 (仅PDF模式用)
+            
+            if is_pdf:
+                # PDF 模式：读取流 -> 打开文档 -> 渲染第一页为图片
+                pdf_doc = fitz.open(stream=doc_file.read(), filetype="pdf")
+                page = pdf_doc[0] # 默认处理第1页
+                pix = page.get_pixmap(dpi=150) # 150 dpi 适合预览，生成真实文件时不用这个
+                preview_img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGBA")
+                st.toast(f"已加载 PDF，共 {len(pdf_doc)} 页")
+            else:
+                # 图片模式
+                preview_img = Image.open(doc_file).convert("RGBA")
 
-        # --- 步骤 4: 合成图片 ---
-        # 创建一个底图的副本用于合成
-        combined_img = base_img.copy()
-        # paste(前景, 坐标, 遮罩)，mask=stamp_resized 确保透明背景不变成白色
-        combined_img.paste(stamp_resized, (pos_x, pos_y), mask=stamp_resized)
+            # 3. 布局：左边预览，右边调节
+            col_preview, col_controls = st.columns([2, 1])
 
-        # --- 步骤 5: 显示与下载 ---
-        st.image(combined_img, caption="效果预览", use_container_width=True)
+            with col_controls:
+                st.subheader("🛠️ 参数调节")
+                # 尺寸滑块
+                scale = st.slider("缩放比例", 0.05, 1.0, 0.25, 0.01)
+                # 位置滑块
+                pos_x_percent = st.slider("水平位置 (X)", 0.0, 1.0, 0.8, 0.01)
+                pos_y_percent = st.slider("垂直位置 (Y)", 0.0, 1.0, 0.8, 0.01)
 
-        # 将图片保存到内存中，准备下载
-        buf = io.BytesIO()
-        # 转换回 RGB 避免某些设备兼容性问题 (如果不需要透明背景)
-        # 或者保持 RGBA 保存为 PNG
-        combined_img.save(buf, format="PNG")
-        byte_im = buf.getvalue()
+            # 4. 实时计算预览效果
+            # 逻辑：在 preview_img 上贴图，仅用于显示，不保存
+            preview_w, preview_h = preview_img.size
+            
+            # 算出印章在预览图里的新大小
+            stamp_ratio = stamp_img.height / stamp_img.width
+            preview_stamp_w = int(preview_w * scale)
+            preview_stamp_h = int(preview_stamp_w * stamp_ratio)
+            
+            # 算出印章在预览图里的坐标
+            max_x = preview_w - preview_stamp_w
+            max_y = preview_h - preview_stamp_h
+            preview_x = int(max_x * pos_x_percent)
+            preview_y = int(max_y * pos_y_percent)
+            
+            # 缩放印章用于预览
+            preview_stamp_resized = stamp_img.resize((preview_stamp_w, preview_stamp_h))
+            
+            # 合成预览
+            preview_final = preview_img.copy()
+            preview_final.paste(preview_stamp_resized, (preview_x, preview_y), mask=preview_stamp_resized)
+            
+            with col_preview:
+                st.image(preview_final, caption="效果预览 (所见即所得)", use_container_width=True)
+                st.markdown("---")
 
-        st.download_button(
-            label="⬇️ 下载盖好章的图片",
-            data=byte_im,
-            file_name="stamped_document.png",
-            mime="image/png"
-        )
+            # 5. 生成最终文件 (Download)
+            st.subheader("⬇️ 导出文件")
+            if st.button("生成并下载", type="primary"):
+                
+                output_data = None
+                output_name = ""
+                output_mime = ""
 
-    except Exception as e:
-        st.error(f"处理出错: {e}")
+                if is_pdf:
+                    # === PDF 真实写入逻辑 ===
+                    # 重新获取页面尺寸（PDF单位是点，不是像素，必须重新计算）
+                    page_rect = page.rect
+                    pdf_w = page_rect.width
+                    pdf_h = page_rect.height
+                    
+                    # 计算真实尺寸
+                    real_w = pdf_w * scale
+                    real_h = real_w * stamp_ratio
+                    
+                    # 计算真实坐标
+                    real_x = (pdf_w - real_w) * pos_x_percent
+                    real_y = (pdf_h - real_h) * pos_y_percent
+                    
+                    # 定义插入位置矩形
+                    rect = fitz.Rect(real_x, real_y, real_x + real_w, real_y + real_h)
+                    
+                    # 准备印章数据流 (将原始高清印章转为bytes)
+                    img_byte_arr = io.BytesIO()
+                    stamp_img.save(img_byte_arr, format='PNG')
+                    
+                    # 插入到PDF
+                    page.insert_image(rect, stream=img_byte_arr.getvalue())
+                    
+                    # 导出
+                    output_data = pdf_doc.tobytes()
+                    output_name = "signed_document.pdf"
+                    output_mime = "application/pdf"
+                    
+                else:
+                    # === 图片 真实写入逻辑 ===
+                    # 直接保存刚才预览生成的图即可
+                    buf = io.BytesIO()
+                    preview_final.save(buf, format="PNG")
+                    output_data = buf.getvalue()
+                    output_name = "signed_image.png"
+                    output_mime = "image/png"
 
-else:
-    st.info("请先上传文档和印章图片以开始操作。")
+                # 显示下载按钮
+                st.download_button(
+                    label="点击保存文件",
+                    data=output_data,
+                    file_name=output_name,
+                    mime=output_mime
+                )
+                st.success("文件已生成！")
+
+        except Exception as e:
+            st.error(f"处理过程中发生错误: {e}")
+            # 调试用：显示详细报错
+            # import traceback
+            # st.text(traceback.format_exc())
+            
+    else:
+        # 初始欢迎界面
+        st.info("👋 请在左侧上传文档开始操作。")
