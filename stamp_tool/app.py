@@ -58,7 +58,18 @@ if check_password():
         
         # 确定最终使用的印章
         stamp_img = None
-        DEFAULT_STAMP_PATH = "default_stamp.png" # 你的默认印章文件名
+        import os
+
+# 1. 获取当前脚本(app.py)所在的文件夹的绝对路径
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+
+
+        DEFAULT_STAMP_PATH = os.path.join(current_dir, "default_stamp.png")
+
+# --- 调试代码 (如果还报错，这行会告诉你文件夹里到底有啥) ---
+# st.write(f"正在寻找印章: {DEFAULT_STAMP_PATH}")
+# st.write(f"当前文件夹里的文件: {os.listdir(current_dir)}")
+
 
         if uploaded_stamp:
             # A计划：用户传了新的
