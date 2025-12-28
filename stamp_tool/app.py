@@ -6,8 +6,7 @@ from pages_logic.gallery import page_cloud_gallery
 from pages_logic.stamper import page_stamp_tool
 from pages_logic.guestbook import page_guestbook
 from pages_logic.admin_dashboard import page_admin_dashboard
-# 导入游戏模块
-from pages_logic.game import page_game
+from pages_logic.game import page_game # 👈 确保引入了游戏模块
 
 # 1. 全局配置
 st.set_page_config(page_title="多功能云端助手", page_icon="☁️", layout="wide")
@@ -34,8 +33,8 @@ if user_info:
     st.sidebar.divider()
     
     # 🌟 菜单配置
-    # 修改点：把原本的 "🎮 休闲小游戏" 改名为 "🐦 像素鸟"
-    menu_options = ["💖 恋爱时光轴", "💬 公共留言板", "🎮 休闲小游戏", "📝 文档盖章"]
+    # 我把名字改成了 "🎮 摸鱼游戏厅"，因为它现在包含了三个游戏
+    menu_options = ["💖 恋爱时光轴", "💬 公共留言板", "🎮 摸鱼游戏厅", "📝 文档盖章"]
     
     # 管理员特权菜单
     if user_info["role"] == "admin":
@@ -48,6 +47,7 @@ if user_info:
         page_stamp_tool()
         
     elif page == "💖 恋爱时光轴":
+        # 只有管理员能编辑相册
         is_admin_for_gallery = (user_info["role"] == "admin")
         page_cloud_gallery(is_admin_for_gallery)
         
@@ -57,6 +57,5 @@ if user_info:
     elif page == "🛡️ 访客记录":
         page_admin_dashboard()
         
-    elif page == "🐦 像素鸟": # <--- 记得这里的判断条件也要改名字！
+    elif page == "🎮 摸鱼游戏厅": # 👈 这里必须和上面的菜单名字完全一致！
         page_game(user_info)
-
