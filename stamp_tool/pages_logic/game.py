@@ -9,7 +9,7 @@ LEADERBOARD_FILE = "flappy_bird_leaderboard.json"
 
 def page_game(user_info):
     st.header("🐦 像素鸟 (自动计分版)")
-    st.caption(f"当前选手: {user_info['name']} | 游戏结束自动上传战绩，严禁作弊！🚫")
+    st.caption(f"当前选手: {user_info['name']} | 游戏结束自动上传战绩")
 
     # --- 0. 连接 R2 ---
     if "cloudflare" not in st.secrets:
