@@ -35,7 +35,7 @@ if user_info:
     
     # 🌟 菜单配置
     # 修改点：把原本的 "🎮 休闲小游戏" 改名为 "🐦 像素鸟"
-    menu_options = ["💖 恋爱时光轴", "💬 公共留言板", "🐦 像素鸟", "📝 文档盖章"]
+    menu_options = ["💖 恋爱时光轴", "💬 公共留言板", "🎮 休闲小游戏", "📝 文档盖章"]
     
     # 管理员特权菜单
     if user_info["role"] == "admin":
@@ -59,3 +59,4 @@ if user_info:
         
     elif page == "🐦 像素鸟": # <--- 记得这里的判断条件也要改名字！
         page_game(user_info)
+
