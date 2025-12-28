@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 
 # 管理员名单
-ADMIN_USERS = ["小王子", "小公主", "admin"]
+ADMIN_USERS = ["admin1002"]
 # 日志文件名
 LOG_FILE = "login_logs.json"
 
@@ -95,3 +95,4 @@ def get_current_user():
         login_dialog()
         return None
     return st.session_state["user_info"]
+
