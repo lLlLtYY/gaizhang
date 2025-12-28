@@ -1,32 +1,49 @@
 import streamlit as st
 
+# 管理员名单 (拥有删除所有评论的权限)
+ADMIN_USERS = ["小王子", "小公主", "admin"]
+
+@st.dialog("👋 欢迎访问")
+def login_dialog():
+    """
+    弹窗登录框
+    """
+    st.markdown("请告诉我们要如何称呼您？")
+    st.markdown("_(输入昵称即可参与评论，跳过则只能浏览)_")
+    
+    username_input = st.text_input("您的昵称", placeholder="例如: 派大星")
+    
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("🚀 进入空间", type="primary", use_container_width=True):
+            if username_input.strip():
+                # 登录成功
+                st.session_state["user_info"] = {
+                    "name": username_input,
+                    "role": "user" if username_input not in ADMIN_USERS else "admin"
+                }
+                st.rerun()
+            else:
+                st.warning("请先输入昵称哦~")
+                
+    with col2:
+        if st.button("👀 暂不登录 (跳过)", use_container_width=True):
+            # 游客模式
+            st.session_state["user_info"] = {
+                "name": "访客",
+                "role": "guest"
+            }
+            st.rerun()
+
 def get_current_user():
     """
-    在侧边栏显示登录框
-    返回: (username, is_admin)
-    username: 当前输入的用户名
-    is_admin: True(有修改权限) / False(仅查看)
+    获取当前用户信息
+    返回: user_info 字典 {"name": "xxx", "role": "user/admin/guest"}
     """
-    
-    st.sidebar.header("👤 用户登录")
-    
-    # 1. 获取用户名输入
-    # key="login_user" 会自动保持状态，不会一刷新就没
-    username = st.sidebar.text_input("请输入您的昵称", key="login_user", placeholder="例如: 123")
-    
-    # 2. 定义管理员名单 (只有这些人有权限修改)
-    # ⚠️ 请在这里修改成你们真正的昵称！
-    admin_users = ["小王子", "小公主", "admin0"] 
-    
-    # 3. 判断权限
-    is_admin = False
-    if username and username in admin_users:
-        is_admin = True
-        st.sidebar.success(f"🔓 已识别: {username}\n\n(您可以上传/删除/留言)")
-    elif username:
-        st.sidebar.info(f"👀 访客模式: {username}\n\n(仅供浏览)")
-    else:
-        st.sidebar.warning("☁️ 未登录 (仅供浏览)")
+    # 如果还没登录，就强行弹窗
+    if "user_info" not in st.session_state:
+        login_dialog()
+        # 弹窗弹出后脚本会暂停，直到用户操作并rerun，所以这里返回None即可
+        return None
         
-    return username, is_admin
-
+    return st.session_state["user_info"]
