@@ -133,7 +133,7 @@ def page_cloud_gallery():
         
         # --- 男生板块 (保持蓝色 info) ---
         with c_boy:
-            st.info("👦 男生说：")
+            st.info("超级无敌宇宙第一帅帅帅啊啊啊啊啊啊啊：")
             boy_text = st.text_area(
                 "Boy", 
                 value=current_comments.get("boy", ""), 
@@ -156,7 +156,7 @@ def page_cloud_gallery():
                 margin-bottom: 10px;
                 font-size: 1rem;
             ">
-                <strong>👧 女生说：</strong>
+                <strong>水仙大人：</strong>
             </div>
             """, unsafe_allow_html=True)
             
@@ -243,3 +243,4 @@ def page_cloud_gallery():
             <p>点击上方按钮，回到那一天</p>
         </div>
         """, unsafe_allow_html=True)
+
