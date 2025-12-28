@@ -127,7 +127,7 @@ def page_cloud_gallery():
         except Exception:
             pass
 
-        st.markdown(f"#### 💌 {current_date} 的悄悄话")
+        st.markdown(f"#### 💌 {current_date} ")
         
         c_boy, c_girl = st.columns(2)
         
@@ -243,4 +243,5 @@ def page_cloud_gallery():
             <p>点击上方按钮，回到那一天</p>
         </div>
         """, unsafe_allow_html=True)
+
 
