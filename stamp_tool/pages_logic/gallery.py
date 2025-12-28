@@ -2,6 +2,7 @@ import streamlit as st
 import boto3
 from streamlit_calendar import calendar
 import datetime
+import json
 
 def page_cloud_gallery():
     # --- 0. 基础配置 ---
@@ -25,30 +26,16 @@ def page_cloud_gallery():
     if "selected_date" not in st.session_state:
         st.session_state["selected_date"] = None
 
-    # --- 2. 核心修复：时区强力校正函数 ---
+    # --- 2. 修复工具函数 ---
     def fix_timezone_bug(iso_timestamp):
-        """
-        输入: "2025-12-23T16:00:00.000Z" (UTC)
-        输出: "2025-12-24" (北京时间)
-        原理: 强制 +8 小时，修复日历组件少一天的 Bug
-        """
-        if not iso_timestamp:
-            return None
+        if not iso_timestamp: return None
         try:
-            # 1. 解析 ISO 时间字符串
-            # replace("Z", "+00:00") 是为了兼容 Python 的解析器
             dt_utc = datetime.datetime.fromisoformat(iso_timestamp.replace("Z", "+00:00"))
-            
-            # 2. 加上 8 小时 (北京时间 UTC+8)
             dt_local = dt_utc + datetime.timedelta(hours=8)
-            
-            # 3. 返回正确的日期字符串
             return dt_local.strftime("%Y-%m-%d")
-        except Exception:
-            # 如果解析失败，回退到简单截取（防止报错）
+        except:
             return iso_timestamp.split("T")[0]
 
-    # --- 3. 获取数据 ---
     def get_existing_dates():
         try:
             response = s3.list_objects_v2(Bucket=bucket_name, Delimiter='/')
@@ -68,7 +55,7 @@ def page_cloud_gallery():
     active_dates = get_existing_dates()
 
     # ==========================================
-    # 🔘 核心交互区
+    # 🔘 顶部控制区
     # ==========================================
     
     col_ctrl, col_info = st.columns([1, 3])
@@ -77,7 +64,6 @@ def page_cloud_gallery():
         with st.popover("📅 开启时光机 (选日期)", use_container_width=True):
             st.markdown("### 选择一天 ❤️")
             
-            # --- 准备日历数据 ---
             calendar_events = []
             for date_str in active_dates:
                 calendar_events.append({
@@ -93,48 +79,27 @@ def page_cloud_gallery():
             calendar_options = {
                 "headerToolbar": {"left": "title", "center": "", "right": "prev,next"},
                 "initialView": "dayGridMonth",
-                # 保持 1.8 比例，防止细长
                 "aspectRatio": 1.8,
                 "contentHeight": "auto",
                 "selectable": True,
             }
 
-            # --- 渲染日历 ---
             cal_data = calendar(events=calendar_events, options=calendar_options, callbacks=['dateClick', 'eventClick'], key="popover_cal")
             
             new_date = None
-            
-            # 🔥🔥🔥 修复逻辑应用点 🔥🔥🔥
-            
-            # 情况A: 点击了红心 (Event)
             if cal_data.get("eventClick"):
                 e = cal_data["eventClick"]["event"]
-                # Event 通常 startStr 是准的，如果不行就用 start 走校正
-                raw_date = e.get("startStr") or e.get("start")
-                # 如果是 ISO 格式 (带T)，就走校正
-                if "T" in str(raw_date):
-                    new_date = fix_timezone_bug(raw_date)
-                else:
-                    new_date = raw_date
-            
-            # 情况B: 点击了空白格子 (Date)
+                raw = e.get("startStr") or e.get("start")
+                new_date = fix_timezone_bug(raw) if "T" in str(raw) else raw
             elif cal_data.get("dateClick"):
                 d = cal_data["dateClick"]
-                # 优先找 dateStr (虽然你说没有)，没有就找 date 并校正
-                raw_date = d.get("dateStr") or d.get("date")
-                
-                if "T" in str(raw_date):
-                    # 只要看见 T，说明是 UTC 时间，必须 +8 小时
-                    new_date = fix_timezone_bug(raw_date)
-                else:
-                    new_date = raw_date
+                raw = d.get("dateStr") or d.get("date")
+                new_date = fix_timezone_bug(raw) if "T" in str(raw) else raw
 
-            # 执行跳转
             if new_date and new_date != st.session_state["selected_date"]:
                 st.session_state["selected_date"] = new_date
                 st.rerun()
 
-    # 右侧信息栏
     with col_info:
         if st.session_state["selected_date"]:
             st.markdown(f"### 🎞️ {st.session_state['selected_date']}")
@@ -144,21 +109,97 @@ def page_cloud_gallery():
     st.divider()
 
     # ==========================================
-    # 📸 照片墙区域
+    # 📝 每日留言区 (已升级为粉色定制版)
     # ==========================================
     
     if st.session_state["selected_date"]:
         current_date = st.session_state["selected_date"]
         folder_prefix = f"{current_date}/"
+        comment_key = f"{folder_prefix}daily_comments.json"
 
+        # 读取数据
+        default_data = {"boy": "", "girl": ""}
+        current_comments = default_data
+        try:
+            file_obj = s3.get_object(Bucket=bucket_name, Key=comment_key)
+            file_content = file_obj['Body'].read().decode('utf-8')
+            current_comments = json.loads(file_content)
+        except Exception:
+            pass
+
+        st.markdown(f"#### 💌 {current_date} 的悄悄话")
+        
+        c_boy, c_girl = st.columns(2)
+        
+        # --- 男生板块 (保持蓝色 info) ---
+        with c_boy:
+            st.info("👦 男生说：")
+            boy_text = st.text_area(
+                "Boy", 
+                value=current_comments.get("boy", ""), 
+                height=120, 
+                key=f"boy_txt_{current_date}",
+                label_visibility="collapsed",
+                placeholder="今天想对她说点什么..."
+            )
+
+        # --- 🌸 女生板块 (CSS 定制粉色版) ---
+        with c_girl:
+            # 这里不用 st.success(绿色) 了，改用 HTML 手写一个粉色框
+            st.markdown("""
+            <div style="
+                background-color: #FFEFF2; 
+                padding: 16px; 
+                border-radius: 8px; 
+                border: 1px solid #FF9EAA; 
+                color: #FF4B4B; 
+                margin-bottom: 10px;
+                font-size: 1rem;
+            ">
+                <strong>👧 女生说：</strong>
+            </div>
+            """, unsafe_allow_html=True)
+            
+            girl_text = st.text_area(
+                "Girl", 
+                value=current_comments.get("girl", ""), 
+                height=120, 
+                key=f"girl_txt_{current_date}",
+                label_visibility="collapsed",
+                placeholder="记录下今天的心情吧..."
+            )
+
+        # 保存按钮
+        if st.button("💾 保存今天的留言", type="primary", use_container_width=True):
+            new_data = {
+                "boy": boy_text,
+                "girl": girl_text,
+                "date": current_date
+            }
+            json_str = json.dumps(new_data, ensure_ascii=False)
+            try:
+                s3.put_object(
+                    Bucket=bucket_name, 
+                    Key=comment_key, 
+                    Body=json_str.encode('utf-8'),
+                    ContentType='application/json'
+                )
+                st.toast("✅ 留言已保存！", icon="💕")
+            except Exception as e:
+                st.error(f"保存失败: {e}")
+
+        st.divider()
+
+        # ==========================================
+        # 📸 照片墙区域
+        # ==========================================
         try:
             response = s3.list_objects_v2(Bucket=bucket_name, Prefix=folder_prefix)
             
-            # 上传栏
-            with st.expander(f"➕ 添加照片到 {current_date}", expanded=False):
+            with st.expander(f"➕ 添加照片", expanded=False):
                 uploaded_files = st.file_uploader("选择照片", type=["jpg", "png", "jpeg"], accept_multiple_files=True, key=f"up_{current_date}")
                 if uploaded_files:
-                    if st.button("上传", type="primary"):
+                    if st.button("开始上传", type="primary"):
                         bar = st.progress(0)
                         for i, f in enumerate(uploaded_files):
                             s3.upload_fileobj(f, bucket_name, f"{folder_prefix}{f.name}")
@@ -166,25 +207,29 @@ def page_cloud_gallery():
                         st.success("上传完成")
                         st.rerun()
 
-            # 展示逻辑
+            valid_files = []
             if 'Contents' in response:
-                files = response['Contents']
-                files.sort(key=lambda x: x['LastModified'], reverse=True)
+                for obj in response['Contents']:
+                    if not obj['Key'].endswith('.json'):
+                        valid_files.append(obj)
                 
-                cols = st.columns(3)
-                for idx, obj in enumerate(files):
-                    file_key = obj['Key']
-                    with cols[idx % 3]:
-                        file_obj = s3.get_object(Bucket=bucket_name, Key=file_key)
-                        img_data = file_obj['Body'].read()
-                        
-                        st.image(img_data, use_container_width=True)
-                        
-                        with st.popover("⚙️"):
-                            st.download_button("⬇️", img_data, file_name=file_key.split('/')[-1])
-                            if st.button("🗑️", key=f"del_{file_key}"):
-                                s3.delete_object(Bucket=bucket_name, Key=file_key)
-                                st.rerun()
+                valid_files.sort(key=lambda x: x['LastModified'], reverse=True)
+                
+                if valid_files:
+                    cols = st.columns(3)
+                    for idx, obj in enumerate(valid_files):
+                        file_key = obj['Key']
+                        with cols[idx % 3]:
+                            file_obj = s3.get_object(Bucket=bucket_name, Key=file_key)
+                            img_data = file_obj['Body'].read()
+                            st.image(img_data, use_container_width=True)
+                            with st.popover("⚙️"):
+                                st.download_button("⬇️", img_data, file_name=file_key.split('/')[-1])
+                                if st.button("🗑️", key=f"del_{file_key}"):
+                                    s3.delete_object(Bucket=bucket_name, Key=file_key)
+                                    st.rerun()
+                else:
+                    st.info("📸 这一天还没有照片")
             else:
                 st.info("👋 这一天是新的开始，快传张照片吧！")
 
