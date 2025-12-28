@@ -69,47 +69,49 @@ def page_travel_map(user_info):
             return True
         return False
 
-    # --- 2. 3D 地图展示区 (核心修改) ---
+    # --- 2. 3D 地图展示区 (修复了黑屏问题) ---
     locations = get_locations()
     df = pd.DataFrame(locations) if locations else pd.DataFrame(columns=["name", "lat", "lon", "note", "user"])
 
-    # 🔥 修改点：无论有没有数据，都先定义地图视角 (聚焦中国)
+    # 视角设定 (聚焦中国)
     view_state = pdk.ViewState(
-        latitude=35.0,      # 中国中心纬度
-        longitude=105.0,    # 中国中心经度
-        zoom=3.5,           # 缩放级别
-        pitch=50,           # 3D 倾斜角
+        latitude=35.0,
+        longitude=105.0,
+        zoom=3.5,
+        pitch=50, 
         bearing=0
     )
 
     layers = []
     
-    # 只有当有数据时，才添加立柱层
     if not df.empty:
         column_layer = pdk.Layer(
             "ColumnLayer",
             data=df,
             get_position='[lon, lat]',
-            get_elevation=50000,      # 高度 50km
-            radius=20000,             # 半径 20km
+            get_elevation=50000,      
+            radius=20000,             
             elevation_scale=1,
-            get_fill_color=[255, 75, 75, 255], # 红色
+            get_fill_color=[255, 75, 75, 255], 
             pickable=True,
             auto_highlight=True,
         )
         layers.append(column_layer)
 
-    # 🔥 渲染地图 (即使 layers 是空的，也会显示底图)
+    # 🔥 关键修改在这里！🔥
+    # 之前是 "mapbox://styles/mapbox/light-v9" (这需要密码)
+    # 现在改为 "light" (这是 Streamlit 免费提供的)
+    # 或者改为 None (使用默认深色底图)
+    
     st.pydeck_chart(pdk.Deck(
         layers=layers,
         initial_view_state=view_state,
-        map_style="mapbox://styles/mapbox/light-v9",
+        map_style="light",  # 👈 改成了 "light"，不会黑屏了
         tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
     ))
 
-    # 显示统计信息
     if df.empty:
-        st.info("👆 地图现在是空的，快在左下方添加第一个坐标吧！")
+        st.info("👆 地图加载成功！快在左下方添加第一个坐标吧！")
     else:
         st.success(f"🚩 已点亮 **{len(locations)}** 个城市！(按住右键可旋转地图)")
 
@@ -127,11 +129,11 @@ def page_travel_map(user_info):
                 st.markdown("<small>右键地图获取 (纬度, 经度)</small>", unsafe_allow_html=True)
                 
                 with st.form("add_loc_form"):
-                    loc_name = st.text_input("地点名称", placeholder="例如: 北京")
+                    loc_name = st.text_input("地点名称", placeholder="例如: 杭州")
                     c1, c2 = st.columns(2)
-                    with c1: lat = st.number_input("纬度 (Lat)", format="%.4f", value=39.9042)
-                    with c2: lon = st.number_input("经度 (Lon)", format="%.4f", value=116.4074)
-                    loc_note = st.text_input("备注", placeholder="我们的开始")
+                    with c1: lat = st.number_input("纬度 (Lat)", format="%.4f", value=30.2748)
+                    with c2: lon = st.number_input("经度 (Lon)", format="%.4f", value=120.1550)
+                    loc_note = st.text_input("备注", placeholder="西湖边散步")
                     
                     if st.form_submit_button("📍 立柱打卡", use_container_width=True):
                         if loc_name:
