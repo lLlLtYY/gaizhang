@@ -8,8 +8,8 @@ import pydeck as pdk
 MAP_FILE = "travel_footprints.json"
 
 def page_travel_map(user_info):
-    st.header("🇨🇳 我们的足迹 (平面插旗版)")
-    st.caption(f"当前旅行家: {user_info['name']} | 🚩 2D 视图，清晰直观")
+    st.header("🇨🇳 我们的足迹 ")
+    st.caption(f"当前旅行家: {user_info['name']} | 🚩 2D 平面视图")
 
     # --- 0. 连接 R2 ---
     if "cloudflare" not in st.secrets:
@@ -63,38 +63,37 @@ def page_travel_map(user_info):
         df = pd.DataFrame(locations)
         is_demo = False
 
-    # 🔥 关键步骤：给每一行数据加一个 icon 列，内容就是红旗 Emoji
-    df["icon_emoji"] = "🚩"
+    # 🔥 核心修改：给数据加一列 icon，内容是红旗 Emoji
+    df["icon_content"] = "🚩"
 
     # 🌟 图层 1: 旗子层 (TextLayer)
-    # 相比图片，Emoji 不需要下载，显示 100% 稳定
+    # 这次用 TextLayer，它渲染的是文字，所以绝对是旗子，不是圆点！
     flag_layer = pdk.Layer(
         "TextLayer",
         data=df,
         get_position='[lon, lat]',
-        get_text='icon_emoji',    # 显示红旗
-        get_size=45,              # 大小设置大一点
+        get_text='icon_content', # 读取上面的红旗内容
+        get_size=60,             # 🚩 字体设为 60，非常大，一眼就能看到
         get_color=[255, 255, 255],
-        # 调整对齐，让旗杆底部对准坐标点
+        # 调整对齐：让旗杆的底部，准确地插在坐标点上
         get_alignment_baseline='"bottom"', 
         get_text_anchor='"start"',
         pickable=True,
-        # 强制允许重叠，防止旗子太密集时不显示
-        character_set="auto",
-        font_settings={"sdf": True}, # 字体平滑
     )
 
-    # 🌟 图层 2: 地名层 (显示在旗子旁边)
-    text_layer = pdk.Layer(
+    # 🌟 图层 2: 地名层 (TextLayer)
+    # 在旗子下面显示城市名字
+    name_layer = pdk.Layer(
         "TextLayer",
         data=df,
         get_position='[lon, lat]',
-        get_text='name',          # 显示地名
-        get_size=16,
-        get_color=[0, 0, 0, 200], # 黑色文字，带一点透明
-        get_alignment_baseline='"top"', # 显示在旗子下方
-        get_text_anchor='"middle"',
-        pickable=False,
+        get_text='name',         # 读取地名
+        get_size=20,             # 字号
+        get_color=[0, 0, 0, 255],# 黑色文字
+        # 调整对齐：显示在坐标点的下方
+        get_alignment_baseline='"top"',
+        get_text_anchor='"start"',
+        get_pixel_offset=[5, 0], # 稍微往右移一点，不挡住旗杆
     )
 
     # 2D 视角设定 (中国中心)
@@ -108,14 +107,14 @@ def page_travel_map(user_info):
 
     # 渲染地图
     st.pydeck_chart(pdk.Deck(
-        layers=[flag_layer, text_layer], # 叠加旗子和文字
+        layers=[flag_layer, name_layer], # 叠加旗子和名字
         initial_view_state=view_state,
-        map_style="light",  # 浅色底图，干净清爽
+        map_style="light",  # 保持你现在的浅色风格
         tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
     ))
 
     if is_demo:
-        st.info("👆 当前为演示数据。快在下方添加你的第一个插旗点！")
+        st.info("👆 这是演示旗子。快在下方添加你的真实坐标！")
     else:
         st.success(f"🚩 已插旗 **{len(locations)}** 处！")
 
@@ -131,11 +130,12 @@ def page_travel_map(user_info):
                 st.subheader("➕ 插旗")
                 st.markdown("<small>右键地图获取 (纬度, 经度)</small>", unsafe_allow_html=True)
                 with st.form("add_loc_form"):
-                    loc_name = st.text_input("地点", placeholder="例如: 广州")
+                    loc_name = st.text_input("地点", placeholder="例如: 杭州")
                     c1, c2 = st.columns(2)
-                    with c1: lat = st.number_input("纬度", format="%.4f", value=23.1291)
-                    with c2: lon = st.number_input("经度", format="%.4f", value=113.2644)
-                    loc_note = st.text_input("备注", placeholder="早茶")
+                    # 默认值
+                    with c1: lat = st.number_input("纬度", format="%.4f", value=30.2748)
+                    with c2: lon = st.number_input("经度", format="%.4f", value=120.1550)
+                    loc_note = st.text_input("备注", placeholder="西湖")
                     if st.form_submit_button("🚩 插旗", use_container_width=True):
                         if loc_name:
                             add_location(loc_name, lat, lon, loc_note)
