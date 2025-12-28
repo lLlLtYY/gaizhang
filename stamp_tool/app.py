@@ -1,27 +1,26 @@
 import streamlit as st
 
-# 从我们刚才写的子文件夹里导入功能
-from pages_logic.auth import check_password
+# 导入模块
+from pages_logic.auth import get_current_user
 from pages_logic.gallery import page_cloud_gallery
 from pages_logic.stamper import page_stamp_tool
 
-# 1. 基础配置
+# 1. 全局配置
 st.set_page_config(page_title="多功能云端助手", page_icon="☁️", layout="wide")
 
-# 2. 检查密码
-if check_password():
+# 2. 获取当前用户权限 (不再拦截，而是获取状态)
+current_user, is_admin = get_current_user()
+
+# 3. 侧边栏导航
+st.sidebar.title("🚀 功能导航")
+page = st.sidebar.radio("去往:", ["💖 恋爱时光轴", "📝 文档盖章"])
+st.sidebar.divider()
+
+# 4. 路由分发 (把 is_admin 权限传给页面函数)
+if page == "📝 文档盖章":
+    # 盖章工具通常不需要权限控制，或者你也想控制的话可以传参
+    page_stamp_tool()
     
-    # 3. 侧边栏导航
-    st.sidebar.title("🚀 功能导航")
-    
-    # 你可以在这里随意加新的页面选项
-    page = st.sidebar.radio("去往:", ["📝 文档盖章", "💖 恋爱时光"])
-    
-    st.sidebar.divider()
-    
-    # 4. 根据选择加载不同的模块文件
-    if page == "📝 文档盖章":
-        page_stamp_tool()
-        
-    elif page == "💖 恋爱时光":
-        page_cloud_gallery()
+elif page == "💖 恋爱时光轴":
+    # 关键：把 is_admin 传进去，让相册决定是否显示上传按钮
+    page_cloud_gallery(is_admin)
