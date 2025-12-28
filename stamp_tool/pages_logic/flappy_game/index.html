@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { margin: 0; padding: 0; background-color: transparent; font-family: 'Arial', sans-serif; overflow: hidden; }
+        canvas { display: block; margin: 0 auto; background-color: #70c5ce; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        #overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: white; display: none; text-shadow: 2px 2px 4px #000; }
+        button { padding: 12px 24px; font-size: 20px; cursor: pointer; background: #FF4B4B; border: none; color: white; border-radius: 30px; box-shadow: 0 4px #D33F3F; transition: all 0.1s; }
+        button:active { transform: translateY(4px); box-shadow: 0 0 #D33F3F; }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="320" height="480"></canvas>
+    <div id="overlay">
+        <h1 id="msg" style="font-size: 40px; margin-bottom: 10px;">Game Over</h1>
+        <p style="font-size: 24px;">Score: <span id="scoreVal">0</span></p>
+        <p style="font-size: 14px; color: #eee;">(分数已自动上传)</p>
+        <button onclick="resetGame()">再玩一次</button>
+    </div>
+
+    <script>
+        // --- 1. 与 Streamlit 通信的核心黑科技 ---
+        function sendScoreToStreamlit(score) {
+            // 发送数据给 Python
+            window.parent.postMessage({
+                isStreamlitMessage: true,
+                type: "streamlit:setComponentValue",
+                value: score
+            }, "*");
+        }
+
+        // 通知 Streamlit 组件已准备好
+        window.parent.postMessage({
+            isStreamlitMessage: true,
+            type: "streamlit:componentReady",
+            apiVersion: 1
+        }, "*");
+
+        // --- 2. 游戏逻辑 ---
+        const cvs = document.getElementById("gameCanvas");
+        const ctx = cvs.getContext("2d");
+        const overlay = document.getElementById("overlay");
+        const scoreVal = document.getElementById("scoreVal");
+
+        let frames = 0;
+        let score = 0;
+        let state = { current: 0, getReady: 0, game: 1, over: 2 };
+        
+        // 音效模拟 (可选)
+        // const jumpSfx = new Audio(); 
+
+        cvs.addEventListener("click", function(evt){
+            switch(state.current){
+                case state.getReady:
+                    state.current = state.game;
+                    break;
+                case state.game:
+                    bird.flap();
+                    break;
+                case state.over:
+                    break;
+            }
+        });
+
+        const bg = {
+            draw : function(){
+                ctx.fillStyle = "#70c5ce";
+                ctx.fillRect(0, 0, cvs.width, cvs.height);
+                ctx.fillStyle = "#ded895";
+                ctx.fillRect(0, cvs.height - 50, cvs.width, 50);
+                ctx.fillStyle = "#73bf2e";
+                ctx.fillRect(0, cvs.height - 40, cvs.width, 40); // 草地
+            }
+        }
+
+        const bird = {
+            x : 50, y : 150, radius : 12,
+            speed : 0, gravity : 0.25, jump : 4.6,
+            draw : function(){
+                ctx.fillStyle = "#FFD700";
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+                ctx.strokeStyle = "#FFF"; ctx.lineWidth = 2; ctx.stroke();
+                ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(this.x+6, this.y-4, 2, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = "#FF6B6B"; ctx.beginPath(); ctx.arc(this.x-2, this.y+2, 6, 0, Math.PI*2); ctx.fill(); // 翅膀
+            },
+            flap : function(){ this.speed = -this.jump; },
+            update : function(){
+                if(state.current !== state.game) return;
+                this.speed += this.gravity;
+                this.y += this.speed;
+                if(this.y + this.radius >= cvs.height - 50){
+                    this.y = cvs.height - 50 - this.radius;
+                    state.current = state.over;
+                    showGameOver();
+                }
+            }
+        }
+
+        const pipes = {
+            position : [], w : 50, h : 150, gap : 110, dx : 2,
+            draw : function(){
+                for(let i = 0; i < this.position.length; i++){
+                    let p = this.position[i];
+                    let topY = p.y;
+                    let bottomY = p.y + this.h + this.gap;
+                    ctx.fillStyle = "#2E8B57";
+                    ctx.fillRect(p.x, 0, this.w, this.h + p.y); 
+                    ctx.fillRect(p.x, bottomY, this.w, cvs.height - bottomY - 50);
+                    // 管道口装饰
+                    ctx.fillStyle = "#3CB371";
+                    ctx.fillRect(p.x-2, this.h + p.y - 20, this.w+4, 20);
+                    ctx.fillRect(p.x-2, bottomY, this.w+4, 20);
+                }
+            },
+            update : function(){
+                if(state.current !== state.game) return;
+                if(frames % 100 == 0){
+                    this.position.push({ x : cvs.width, y : Math.floor(Math.random() * 200) - 100 });
+                }
+                for(let i = 0; i < this.position.length; i++){
+                    let p = this.position[i];
+                    let bottomPipeY = p.y + this.h + this.gap;
+                    // 碰撞
+                    if(bird.x + bird.radius > p.x && bird.x - bird.radius < p.x + this.w){
+                        if(bird.y - bird.radius < p.y + this.h || bird.y + bird.radius > bottomPipeY){
+                            state.current = state.over;
+                            showGameOver();
+                        }
+                    }
+                    p.x -= this.dx;
+                    if(p.x + this.w <= 0){
+                        this.position.shift();
+                        score += 1;
+                        scoreVal.innerText = score;
+                    }
+                }
+            },
+            reset : function(){ this.position = []; }
+        }
+
+        function drawScore(){
+            ctx.fillStyle = "#FFF";
+            ctx.strokeStyle = "#000";
+            ctx.lineWidth = 2;
+            ctx.font = "40px Arial";
+            ctx.textAlign = "center";
+            if(state.current == state.game){
+                ctx.fillText(score, cvs.width/2, 60);
+                ctx.strokeText(score, cvs.width/2, 60);
+            }
+        }
+
+        function showGameOver(){
+            overlay.style.display = "block";
+            scoreVal.innerHTML = score;
+            // 🔥 游戏结束时，自动把分数发回给 Python 🔥
+            sendScoreToStreamlit(score);
+        }
+
+        window.resetGame = function(){
+            bird.speed = 0; bird.y = 150;
+            pipes.reset();
+            score = 0; frames = 0;
+            state.current = state.getReady;
+            overlay.style.display = "none";
+            // 重置时，告诉 Python 分数归零 (防止重复记录)
+            sendScoreToStreamlit(null); 
+        }
+
+        function loop(){
+            bg.draw(); pipes.draw(); pipes.update(); bird.draw(); bird.update(); drawScore();
+            if(state.current == state.getReady){
+                ctx.fillStyle = "#FFF"; ctx.font = "20px Arial"; ctx.textAlign = "center";
+                ctx.fillText("TAP TO FLY", cvs.width/2, 200);
+            }
+            frames++;
+            requestAnimationFrame(loop);
+        }
+        loop();
+    </script>
+</body>
+</html>
