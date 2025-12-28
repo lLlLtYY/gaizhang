@@ -8,8 +8,8 @@ import pydeck as pdk
 MAP_FILE = "travel_footprints.json"
 
 def page_travel_map(user_info):
-    st.header("🇨🇳 我们的足迹 (平面版)")
-    st.caption(f"当前旅行家: {user_info['name']} | 🗺️ 清晰直观的 2D 视图")
+    st.header("🇨🇳 我们的足迹 (平面插旗版)")
+    st.caption(f"当前旅行家: {user_info['name']} | 🚩 2D 视图，清晰直观")
 
     # --- 0. 连接 R2 ---
     if "cloudflare" not in st.secrets:
@@ -53,92 +53,106 @@ def page_travel_map(user_info):
             return True
         return False
 
-    # --- 2. 2D 地图展示区 ---
+    # --- 2. 地图展示区 ---
     locations = get_locations()
     
-    # 构造数据
     if not locations:
-        # 如果没有数据，显示一个演示点（为了不让地图报错）
-        df = pd.DataFrame([{"name": "演示点(北京)", "lat": 39.9042, "lon": 116.4074, "note": "添加数据后消失", "user": "System"}])
+        df = pd.DataFrame([{"name": "北京 (演示)", "lat": 39.9042, "lon": 116.4074, "note": "请添加数据", "user": "System"}])
         is_demo = True
     else:
         df = pd.DataFrame(locations)
         is_demo = False
 
-    # 🌟 核心图层: 散点图层 (ScatterplotLayer)
-    # 不用图片，直接画圆点，绝对能显示！
-    layer = pdk.Layer(
-        "ScatterplotLayer",
+    # 🔥 关键步骤：给每一行数据加一个 icon 列，内容就是红旗 Emoji
+    df["icon_emoji"] = "🚩"
+
+    # 🌟 图层 1: 旗子层 (TextLayer)
+    # 相比图片，Emoji 不需要下载，显示 100% 稳定
+    flag_layer = pdk.Layer(
+        "TextLayer",
         data=df,
         get_position='[lon, lat]',
-        get_color=[255, 75, 75, 200],  # 红色 [R, G, B, A]
-        get_line_color=[255, 255, 255],# 白色描边
-        get_radius=10000,              # 半径 10km (随地图缩放)
-        radius_min_pixels=5,           # 🔥 关键：保证缩小时点也不会消失，至少显示5像素
-        radius_max_pixels=30,
-        pickable=True,                 # 允许鼠标悬停
-        filled=True,
-        stroked=True,
-        line_width_min_pixels=2,       # 描边宽度
+        get_text='icon_emoji',    # 显示红旗
+        get_size=45,              # 大小设置大一点
+        get_color=[255, 255, 255],
+        # 调整对齐，让旗杆底部对准坐标点
+        get_alignment_baseline='"bottom"', 
+        get_text_anchor='"start"',
+        pickable=True,
+        # 强制允许重叠，防止旗子太密集时不显示
+        character_set="auto",
+        font_settings={"sdf": True}, # 字体平滑
     )
 
-    # 🌟 2D 视角设定
+    # 🌟 图层 2: 地名层 (显示在旗子旁边)
+    text_layer = pdk.Layer(
+        "TextLayer",
+        data=df,
+        get_position='[lon, lat]',
+        get_text='name',          # 显示地名
+        get_size=16,
+        get_color=[0, 0, 0, 200], # 黑色文字，带一点透明
+        get_alignment_baseline='"top"', # 显示在旗子下方
+        get_text_anchor='"middle"',
+        pickable=False,
+    )
+
+    # 2D 视角设定 (中国中心)
     view_state = pdk.ViewState(
-        latitude=36.0,      # 中国中心纬度
-        longitude=105.0,    # 中国中心经度
-        zoom=3.5,           # 缩放级别
-        pitch=0,            # 🔥 0度 = 完全平面俯视
-        bearing=0           # 不旋转
+        latitude=36.0,
+        longitude=105.0,
+        zoom=3.5,
+        pitch=0,    # 0度 = 纯平面
+        bearing=0
     )
 
     # 渲染地图
     st.pydeck_chart(pdk.Deck(
-        layers=[layer],
+        layers=[flag_layer, text_layer], # 叠加旗子和文字
         initial_view_state=view_state,
-        map_style="light",  # 使用浅色风格，像高德/谷歌地图
+        map_style="light",  # 浅色底图，干净清爽
         tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
     ))
 
     if is_demo:
-        st.info("👆 地图加载成功。当前是演示点，请在下方添加你的真实数据。")
+        st.info("👆 当前为演示数据。快在下方添加你的第一个插旗点！")
     else:
-        st.success(f"🚩 已点亮 **{len(locations)}** 个城市！鼠标悬停可看详情。")
+        st.success(f"🚩 已插旗 **{len(locations)}** 处！")
 
     st.divider()
 
-    # --- 3. 管理区 (逻辑不变) ---
+    # --- 3. 管理区 ---
     is_admin = (user_info["role"] == "admin")
     col_add, col_list = st.columns([1, 1.5])
 
     with col_add:
         if is_admin:
             with st.container(border=True):
-                st.subheader("➕ 添加足迹")
-                st.markdown("<small>右键地图获取坐标</small>", unsafe_allow_html=True)
+                st.subheader("➕ 插旗")
+                st.markdown("<small>右键地图获取 (纬度, 经度)</small>", unsafe_allow_html=True)
                 with st.form("add_loc_form"):
-                    loc_name = st.text_input("地点", placeholder="例如: 上海")
+                    loc_name = st.text_input("地点", placeholder="例如: 广州")
                     c1, c2 = st.columns(2)
-                    with c1: lat = st.number_input("纬度", format="%.4f", value=31.2304)
-                    with c2: lon = st.number_input("经度", format="%.4f", value=121.4737)
-                    loc_note = st.text_input("备注", placeholder="外滩夜景")
-                    if st.form_submit_button("📍 标记", use_container_width=True):
+                    with c1: lat = st.number_input("纬度", format="%.4f", value=23.1291)
+                    with c2: lon = st.number_input("经度", format="%.4f", value=113.2644)
+                    loc_note = st.text_input("备注", placeholder="早茶")
+                    if st.form_submit_button("🚩 插旗", use_container_width=True):
                         if loc_name:
                             add_location(loc_name, lat, lon, loc_note)
                             st.rerun()
         else:
-            st.info("🔒 只有管理员可以添加足迹")
+            st.info("🔒 只有管理员可以插旗")
 
     with col_list:
-        st.subheader("📝 足迹列表")
+        st.subheader("📝 清单")
         if locations:
             for idx, loc in enumerate(reversed(locations)):
                 original_idx = len(locations) - 1 - idx
-                with st.expander(f"📍 {loc['name']}"):
+                with st.expander(f"🚩 {loc['name']}"):
                     st.caption(f"{loc['note']} | {loc['user']}")
-                    # 显示坐标方便核对
-                    st.markdown(f"<small style='color:grey'>坐标: {loc['lat']}, {loc['lon']}</small>", unsafe_allow_html=True)
+                    st.markdown(f"<small style='color:grey'>{loc['lat']}, {loc['lon']}</small>", unsafe_allow_html=True)
                     if is_admin:
-                        if st.button("🗑️ 删除", key=f"del_{original_idx}"):
+                        if st.button("🗑️ 拔旗", key=f"del_{original_idx}"):
                             delete_location(original_idx)
                             st.rerun()
         else:
