@@ -2,7 +2,7 @@ import streamlit as st
 import boto3
 import json
 import pandas as pd
-import pydeck as pdk  # 👈 引入高级地图库
+import pydeck as pdk
 
 # 数据文件名
 MAP_FILE = "travel_footprints.json"
@@ -31,7 +31,9 @@ def page_travel_map(user_info):
     def get_locations():
         try:
             obj = s3.get_object(Bucket=bucket_name, Key=MAP_FILE)
-            return json.loads(obj['Body'].read().decode('utf-8'))
+            content = obj['Body'].read().decode('utf-8')
+            if not content: return []
+            return json.loads(content)
         except: return []
 
     def add_location(name, lat, lon, note):
@@ -67,53 +69,53 @@ def page_travel_map(user_info):
             return True
         return False
 
-    # --- 2. 3D 地图展示区 ---
+    # --- 2. 3D 地图展示区 (核心修改) ---
     locations = get_locations()
-    
-    # 转换为 DataFrame
     df = pd.DataFrame(locations) if locations else pd.DataFrame(columns=["name", "lat", "lon", "note", "user"])
 
-    if not df.empty:
-        # 定义地图初始视角 (聚焦中国)
-        view_state = pdk.ViewState(
-            latitude=35.0,      # 中国中心纬度
-            longitude=105.0,    # 中国中心经度
-            zoom=3.5,           # 缩放级别，刚好能看到整个中国
-            pitch=50,           # 🌟 倾斜角度，制造3D效果 (0是俯视，60是平视)
-            bearing=0           # 旋转角度
-        )
+    # 🔥 修改点：无论有没有数据，都先定义地图视角 (聚焦中国)
+    view_state = pdk.ViewState(
+        latitude=35.0,      # 中国中心纬度
+        longitude=105.0,    # 中国中心经度
+        zoom=3.5,           # 缩放级别
+        pitch=50,           # 3D 倾斜角
+        bearing=0
+    )
 
-        # 定义 3D 立柱层 (ColumnLayer)
-        # 这会在地图上画出红色的圆柱体
-        layer = pdk.Layer(
+    layers = []
+    
+    # 只有当有数据时，才添加立柱层
+    if not df.empty:
+        column_layer = pdk.Layer(
             "ColumnLayer",
             data=df,
             get_position='[lon, lat]',
-            get_elevation=50000,      # 高度：50公里 (为了在全国地图上显眼)
-            radius=20000,             # 半径：20公里
+            get_elevation=50000,      # 高度 50km
+            radius=20000,             # 半径 20km
             elevation_scale=1,
-            get_fill_color=[255, 75, 75, 255], # 红色 [R, G, B, A]
-            pickable=True,            # 允许鼠标悬停
-            auto_highlight=True,      # 悬停高亮
+            get_fill_color=[255, 75, 75, 255], # 红色
+            pickable=True,
+            auto_highlight=True,
         )
+        layers.append(column_layer)
 
-        # 渲染地图
-        # tooltip 用于鼠标悬停时显示的内容
-        st.pydeck_chart(pdk.Deck(
-            layers=[layer],
-            initial_view_state=view_state,
-            map_style="mapbox://styles/mapbox/light-v9", # 浅色地图风格，显得干净
-            tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
-        ))
-        
-        st.info(f"🚩 已在 **{len(locations)}** 个地点插旗！按住鼠标右键可旋转地图。")
-        
+    # 🔥 渲染地图 (即使 layers 是空的，也会显示底图)
+    st.pydeck_chart(pdk.Deck(
+        layers=layers,
+        initial_view_state=view_state,
+        map_style="mapbox://styles/mapbox/light-v9",
+        tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
+    ))
+
+    # 显示统计信息
+    if df.empty:
+        st.info("👆 地图现在是空的，快在左下方添加第一个坐标吧！")
     else:
-        st.info("🌏 地图空空如也，快去添加第一个坐标！")
+        st.success(f"🚩 已点亮 **{len(locations)}** 个城市！(按住右键可旋转地图)")
 
     st.divider()
 
-    # --- 3. 管理区 (逻辑不变，仅管理员可改) ---
+    # --- 3. 管理区 (逻辑不变) ---
     is_admin = (user_info["role"] == "admin")
     col_add, col_list = st.columns([1, 1.5])
 
@@ -125,11 +127,11 @@ def page_travel_map(user_info):
                 st.markdown("<small>右键地图获取 (纬度, 经度)</small>", unsafe_allow_html=True)
                 
                 with st.form("add_loc_form"):
-                    loc_name = st.text_input("地点名称", placeholder="例如: 故宫")
+                    loc_name = st.text_input("地点名称", placeholder="例如: 北京")
                     c1, c2 = st.columns(2)
-                    with c1: lat = st.number_input("纬度 (Lat)", format="%.4f", value=39.9163)
-                    with c2: lon = st.number_input("经度 (Lon)", format="%.4f", value=116.3971)
-                    loc_note = st.text_input("备注", placeholder="第一次旅行")
+                    with c1: lat = st.number_input("纬度 (Lat)", format="%.4f", value=39.9042)
+                    with c2: lon = st.number_input("经度 (Lon)", format="%.4f", value=116.4074)
+                    loc_note = st.text_input("备注", placeholder="我们的开始")
                     
                     if st.form_submit_button("📍 立柱打卡", use_container_width=True):
                         if loc_name:
