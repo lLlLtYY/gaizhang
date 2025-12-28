@@ -1,250 +1,37 @@
 import streamlit as st
 import boto3
 import json
-import os
-import shutil
-import streamlit.components.v1 as components
+import random
+import time
 
 # 排行榜文件
-LEADERBOARD_FILE = "flappy_bird_leaderboard.json"
+LEADERBOARD_FILE = "slots_leaderboard.json"
 
 # ==========================================
-# 1. 游戏 HTML 核心 (ES5 兼容版 + 强制显色)
+# 💎 游戏核心配置
 # ==========================================
-GAME_HTML_CONTENT = """
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <style>
-        body { 
-            margin: 0; padding: 0; 
-            background-color: #262730; /* 与深色模式融合 */
-            font-family: 'Arial', sans-serif; 
-            display: flex; flex-direction: column; align-items: center; justify-content: center; 
-            height: 100vh; overflow: hidden;
-        }
-        /* 强制给画布上色，如果JS挂了也能看到蓝色方块 */
-        canvas { 
-            display: block; 
-            background-color: #70c5ce !important; 
-            border: 4px solid #fff; 
-            border-radius: 8px; 
-            box-shadow: 0 4px 15px rgba(0,0,0,0.5); 
-        }
-        #overlay { 
-            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
-            text-align: center; color: white; display: none; 
-            text-shadow: 2px 2px 4px #000; z-index: 100; background: rgba(0,0,0,0.7);
-            padding: 20px; border-radius: 10px; width: 80%;
-        }
-        button { 
-            padding: 12px 24px; font-size: 20px; cursor: pointer; 
-            background: #FF4B4B; border: none; color: white; 
-            border-radius: 30px; margin-top: 10px;
-        }
-        button:active { transform: scale(0.95); }
-        #status { color: #aaa; margin-top: 10px; font-size: 12px; }
-    </style>
-</head>
-<body>
-    <canvas id="gameCanvas" width="320" height="480"></canvas>
-    
-    <div id="overlay">
-        <h1 style="margin:0 0 10px 0;">Game Over</h1>
-        <p style="font-size: 24px; margin: 5px 0;">得分: <span id="scoreVal">0</span></p>
-        <p style="font-size: 14px; color: #4CAF50;">✅ 分数已自动上传</p>
-        <button onclick="resetGame()">再玩一次</button>
-    </div>
-    
-    <div id="status">游戏加载中... (点击屏幕起飞)</div>
+# 图标池：越靠后的越稀有，分数越高
+ITEMS = ["🍎", "🍋", "🍒", "⭐", "💎", "👑"]
+SCORES = {
+    "🍎": 10,  # 苹果: 10分
+    "🍋": 20,  # 柠檬: 20分
+    "🍒": 50,  # 樱桃: 50分
+    "⭐": 100, # 星星: 100分
+    "💎": 500, # 钻石: 500分
+    "👑": 1000 # 皇冠: 1000分 (大奖)
+}
 
-    <script>
-        // --- 核心通信模块 (最原始的写法，保证兼容) ---
-        function sendMessage(type, data) {
-            var msg = { isStreamlitMessage: true, type: type };
-            if (data) {
-                for (var key in data) { msg[key] = data[key]; }
-            }
-            window.parent.postMessage(msg, "*");
-        }
-
-        // 1. 强制设定高度
-        sendMessage("streamlit:setFrameHeight", { height: 560 });
-        // 2. 通知准备就绪
-        sendMessage("streamlit:componentReady", { apiVersion: 1 });
-        
-        // 更新状态文字
-        document.getElementById("status").innerText = "游戏已就绪 | 电脑按空格/鼠标 | 手机点屏幕";
-
-        // 发送分数
-        function sendScoreToStreamlit(score) {
-            sendMessage("streamlit:setComponentValue", { value: score });
-        }
-
-        // --- 游戏逻辑 (ES5语法) ---
-        var cvs = document.getElementById("gameCanvas");
-        var ctx = cvs.getContext("2d");
-        var overlay = document.getElementById("overlay");
-        var scoreVal = document.getElementById("scoreVal");
-
-        var frames = 0;
-        var score = 0;
-        var state = { current: 0, getReady: 0, game: 1, over: 2 };
-
-        function triggerFlap() {
-             switch(state.current){
-                case state.getReady: state.current = state.game; break;
-                case state.game: bird.flap(); break;
-            }
-        }
-        cvs.addEventListener("click", triggerFlap);
-        window.addEventListener("keydown", function(e){
-            if(e.code === "Space") {
-                e.preventDefault(); // 防止滚动页面
-                triggerFlap();
-            }
-        });
-
-        var bg = {
-            draw : function(){
-                ctx.fillStyle = "#70c5ce"; ctx.fillRect(0, 0, cvs.width, cvs.height);
-                ctx.fillStyle = "#ded895"; ctx.fillRect(0, cvs.height - 50, cvs.width, 50);
-                ctx.fillStyle = "#73bf2e"; ctx.fillRect(0, cvs.height - 40, cvs.width, 40);
-            }
-        }
-        
-        var bird = {
-            x : 50, y : 150, radius : 12, speed : 0, gravity : 0.25, jump : 4.6,
-            draw : function(){
-                ctx.fillStyle = "#FFD700"; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
-                ctx.strokeStyle = "#FFF"; ctx.lineWidth = 2; ctx.stroke();
-                // 眼睛
-                ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(this.x+6, this.y-4, 2, 0, Math.PI*2); ctx.fill();
-                // 嘴巴
-                ctx.fillStyle = "#FF6B6B"; ctx.beginPath(); ctx.arc(this.x+4, this.y+4, 4, 0, Math.PI*2); ctx.fill();
-            },
-            flap : function(){ this.speed = -this.jump; },
-            update : function(){
-                if(state.current !== state.game) return;
-                this.speed += this.gravity; this.y += this.speed;
-                // 地面碰撞
-                if(this.y + this.radius >= cvs.height - 50){
-                    this.y = cvs.height - 50 - this.radius; state.current = state.over; showGameOver();
-                }
-                // 天花板碰撞
-                if(this.y - this.radius <= 0) {
-                    this.y = 0 + this.radius;
-                }
-            }
-        }
-
-        var pipes = {
-            position : [], w : 50, h : 150, gap : 130, dx : 2,
-            draw : function(){
-                for(var i = 0; i < this.position.length; i++){
-                    var p = this.position[i];
-                    var bottomY = p.y + this.h + this.gap;
-                    ctx.fillStyle = "#2E8B57"; 
-                    ctx.fillRect(p.x, 0, this.w, this.h + p.y); 
-                    ctx.fillRect(p.x, bottomY, this.w, cvs.height - bottomY - 50);
-                    // 管道口
-                    ctx.fillStyle = "#3CB371";
-                    ctx.fillRect(p.x-2, this.h + p.y - 20, this.w+4, 20);
-                    ctx.fillRect(p.x-2, bottomY, this.w+4, 20);
-                }
-            },
-            update : function(){
-                if(state.current !== state.game) return;
-                if(frames % 120 == 0) this.position.push({ x : cvs.width, y : Math.floor(Math.random() * 200) - 100 });
-                for(var i = 0; i < this.position.length; i++){
-                    var p = this.position[i];
-                    var bottomPipeY = p.y + this.h + this.gap;
-                    // 碰撞逻辑
-                    if(bird.x + bird.radius > p.x && bird.x - bird.radius < p.x + this.w){
-                        if(bird.y - bird.radius < p.y + this.h || bird.y + bird.radius > bottomPipeY){
-                            state.current = state.over; showGameOver();
-                        }
-                    }
-                    p.x -= this.dx;
-                    if(p.x + this.w <= 0){
-                        this.position.shift(); score += 1; scoreVal.innerText = score;
-                    }
-                }
-            },
-            reset : function(){ this.position = []; }
-        }
-
-        function drawScore(){
-            ctx.fillStyle = "#FFF"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
-            ctx.font = "40px Arial"; ctx.textAlign = "center";
-            if(state.current == state.game){
-                ctx.fillText(score, cvs.width/2, 60); ctx.strokeText(score, cvs.width/2, 60);
-            }
-        }
-
-        function showGameOver(){
-            overlay.style.display = "block"; scoreVal.innerHTML = score;
-            sendScoreToStreamlit(score);
-        }
-
-        window.resetGame = function(){
-            bird.speed = 0; bird.y = 150; pipes.reset(); score = 0; frames = 0;
-            state.current = state.getReady; overlay.style.display = "none";
-            // 传回 null 表示重置
-            sendScoreToStreamlit(null);
-        }
-
-        function loop(){
-            bg.draw(); pipes.draw(); pipes.update(); bird.draw(); bird.update(); drawScore();
-            if(state.current == state.getReady){
-                ctx.fillStyle = "#FFF"; ctx.font = "20px Arial"; ctx.textAlign = "center";
-                ctx.fillText("Ready?", cvs.width/2, 200);
-            }
-            frames++; requestAnimationFrame(loop);
-        }
-        loop();
-    </script>
-</body>
-</html>
-"""
-
-# ==========================================
-# 2. Python 辅助函数 (强制根目录生成)
-# ==========================================
-def ensure_game_component():
-    """在当前工作目录(Root)下生成组件文件，防止路径错误"""
-    # 获取绝对根路径
-    root_dir = os.getcwd()
-    # 文件夹名简短一点，防止路径过长
-    component_dir = os.path.join(root_dir, "fbird_game")
-    
-    # 如果文件夹存在，先删掉，确保每次都是最新的代码
-    if os.path.exists(component_dir):
-        shutil.rmtree(component_dir)
-    
-    os.makedirs(component_dir)
-    
-    file_path = os.path.join(component_dir, "index.html")
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write(GAME_HTML_CONTENT)
-        
-    return component_dir
-
-# ==========================================
-# 3. 页面主逻辑
-# ==========================================
 def page_game(user_info):
-    st.header("🐦 像素鸟 (自动上传版)")
-    st.caption(f"当前选手: {user_info['name']} | 像老虎机一样自动记分，拒绝作弊！")
+    st.header("🎰 幸运老虎机")
+    st.caption(f"当前玩家: {user_info['name']} | 纯运气游戏，自动记录最高分！")
 
-    # --- R2 连接 ---
+    # --- 0. 连接 R2 ---
     if "cloudflare" not in st.secrets:
-        st.error("Secrets 配置缺失")
+        st.error("❌ Secrets 配置缺失")
         return
-    
+
     bucket_name = st.secrets["cloudflare"]["bucket_name"]
-    
+
     @st.cache_resource
     def get_s3_client():
         return boto3.client(
@@ -255,6 +42,7 @@ def page_game(user_info):
         )
     s3 = get_s3_client()
 
+    # --- 1. 排行榜逻辑 ---
     def get_leaderboard():
         try:
             obj = s3.get_object(Bucket=bucket_name, Key=LEADERBOARD_FILE)
@@ -262,8 +50,10 @@ def page_game(user_info):
         except: return {}
 
     def update_score(username, score):
+        # 记录单次赢得的最大金额 (High Score)
         data = get_leaderboard()
         current_best = data.get(username, 0)
+        
         if score > current_best:
             data[username] = score
             try:
@@ -276,47 +66,113 @@ def page_game(user_info):
             except: return False, current_best
         return False, current_best
 
-    # --- 关键：生成组件 ---
-    try:
-        component_path = ensure_game_component()
-        
-        # 布局
-        col_game, col_rank = st.columns([2, 1])
+    # --- 2. 游戏界面 ---
+    
+    col_game, col_rank = st.columns([1.5, 1])
 
-        with col_game:
-            # 调用组件
-            # 这里的返回值就是 JS 发回来的分数
-            game_score = components.declare_component("fbird_game", path=component_path)(key="fbird_auto_v2")
-
-            # 调试信息（如果还黑屏，这个路径能帮我们找原因）
-            # st.caption(f"Debug: Game loaded from {component_path}")
-
-            # 处理分数
-            if game_score is not None and isinstance(game_score, int):
-                if game_score > 0:
-                    is_new, best = update_score(user_info['name'], game_score)
-                    st.divider()
-                    if is_new:
-                        st.balloons()
-                        st.success(f"🎉 破纪录！新高分: {best}")
-                    else:
-                        st.info(f"📊 自动上传成功。本次: {game_score} (最高: {best})")
+    with col_game:
+        with st.container(border=True):
+            st.markdown("### 🕹️ 点击启动")
             
-            if game_score is None:
-                st.caption("✨ 点击上方的蓝色区域开始游戏")
+            # 使用3个空的占位符来显示滚轮
+            c1, c2, c3 = st.columns(3)
+            with c1: slot1 = st.empty()
+            with c2: slot2 = st.empty()
+            with c3: slot3 = st.empty()
+            
+            # 默认显示
+            slot1.markdown("<h1 style='text-align: center;'>❓</h1>", unsafe_allow_html=True)
+            slot2.markdown("<h1 style='text-align: center;'>❓</h1>", unsafe_allow_html=True)
+            slot3.markdown("<h1 style='text-align: center;'>❓</h1>", unsafe_allow_html=True)
 
-        with col_rank:
-            st.subheader("🏆 排行榜")
-            data = get_leaderboard()
-            if data:
-                sorted_rank = sorted(data.items(), key=lambda x: x[1], reverse=True)
-                for idx, (name, score) in enumerate(sorted_rank):
-                    bg = "#E0F7FA" if name == user_info['name'] else "#f0f2f6"
-                    medal = ["🥇","🥈","🥉"][idx] if idx < 3 else "🕊️"
-                    st.markdown(f"""<div style="background:{bg}; padding:10px; border-radius:8px; margin-bottom:5px; display:flex; justify-content:space-between;"><b>{medal} {idx+1}. {name}</b><span>{score}</span></div>""", unsafe_allow_html=True)
-            else:
-                st.info("虚位以待")
+            # 启动按钮
+            if st.button("🚀 搏一搏 (Start)", type="primary", use_container_width=True):
+                # 动画效果：假装在滚动
+                for _ in range(5):
+                    slot1.markdown(f"<h1 style='text-align: center;'>{random.choice(ITEMS)}</h1>", unsafe_allow_html=True)
+                    slot2.markdown(f"<h1 style='text-align: center;'>{random.choice(ITEMS)}</h1>", unsafe_allow_html=True)
+                    slot3.markdown(f"<h1 style='text-align: center;'>{random.choice(ITEMS)}</h1>", unsafe_allow_html=True)
+                    time.sleep(0.1)
                 
-    except Exception as e:
-        st.error(f"游戏加载失败: {e}")
-        st.info("尝试刷新页面，或者检查文件权限。")
+                # 生成最终结果 (加权随机，让大奖难一点)
+                # 权重: 苹果(40%), 柠檬(30%), 樱桃(15%), 星星(10%), 钻石(4%), 皇冠(1%)
+                weights = [40, 30, 15, 10, 4, 1]
+                
+                res1 = random.choices(ITEMS, weights=weights, k=1)[0]
+                res2 = random.choices(ITEMS, weights=weights, k=1)[0]
+                res3 = random.choices(ITEMS, weights=weights, k=1)[0]
+                
+                # 显示最终结果
+                slot1.markdown(f"<h1 style='text-align: center;'>{res1}</h1>", unsafe_allow_html=True)
+                slot2.markdown(f"<h1 style='text-align: center;'>{res2}</h1>", unsafe_allow_html=True)
+                slot3.markdown(f"<h1 style='text-align: center;'>{res3}</h1>", unsafe_allow_html=True)
+                
+                # 结算逻辑
+                final_score = 0
+                msg = ""
+                
+                # 情况A: 三个一样 (大奖)
+                if res1 == res2 == res3:
+                    final_score = SCORES[res1] * 10 # 翻10倍
+                    msg = f"🎉 **天选之子！** 3个 {res1} 连线！得分: {final_score}"
+                    st.balloons()
+                    
+                # 情况B: 两个一样 (小奖)
+                elif res1 == res2 or res2 == res3 or res1 == res3:
+                    # 找出是哪个重复了
+                    target = res1 if res1 == res2 else res3
+                    final_score = SCORES[target] * 2 # 翻2倍
+                    msg = f"✨ **运气不错！** 2个 {target} 连线！得分: {final_score}"
+                
+                else:
+                    msg = "💨 **遗憾错过...** 再试一次吧！"
+
+                st.divider()
+                if final_score > 0:
+                    st.success(msg)
+                    # 🔥 自动上传分数 (后端直接处理，100%成功) 🔥
+                    is_new, best = update_score(user_info['name'], final_score)
+                    if is_new:
+                        st.toast(f"破纪录了！新高分: {best}", icon="🏆")
+                    else:
+                        st.caption(f"本次得分: {final_score} (你的历史最高: {best})")
+                else:
+                    st.warning(msg)
+
+    # --- 3. 排行榜 ---
+    with col_rank:
+        st.subheader("🏆 欧皇排行榜")
+        st.caption("比比谁的手气最旺")
+        
+        data = get_leaderboard()
+        if data:
+            # 排序
+            sorted_rank = sorted(data.items(), key=lambda item: item[1], reverse=True)
+            
+            for idx, (name, score) in enumerate(sorted_rank):
+                rank_num = idx + 1
+                medal = "💎"
+                if rank_num == 1: medal = "🥇"
+                elif rank_num == 2: medal = "🥈"
+                elif rank_num == 3: medal = "🥉"
+                
+                bg = "#f0f2f6"
+                if name == user_info['name']: bg = "#FFF0F5" # 粉色高亮
+
+                st.markdown(f"""
+                <div style="background-color:{bg}; padding:10px; border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-weight:bold;">{medal} {rank_num}. {name}</span>
+                    <span style="color:#FF4B4B; font-weight:bold;">{score} 分</span>
+                </div>
+                """, unsafe_allow_html=True)
+        else:
+            st.info("还没有人中奖，快来拿第一！")
+            
+    st.divider()
+    st.markdown("""
+    **💰 赔率表：**
+    * 3个 👑 = **10,000分** (究极大奖)
+    * 3个 💎 = **5,000分**
+    * 3个 🍎 = **100分**
+    * 2个 相同 = 对应基础分 x2
+    """)
