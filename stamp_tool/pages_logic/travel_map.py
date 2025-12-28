@@ -7,12 +7,12 @@ import pydeck as pdk
 # 数据文件名
 MAP_FILE = "travel_footprints.json"
 
-# 🇨🇳 中国地图的高精度 GeoJSON 数据源 (阿里云 DataV)
+# 🇨🇳 中国地图 GeoJSON 数据源
 CHINA_GEOJSON_URL = "https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json"
 
 def page_travel_map(user_info):
-    st.header("🇨🇳 我们的足迹 (3D中国版)")
-    st.caption(f"当前旅行家: {user_info['name']} | 丈量祖国大好河山")
+    st.header("🇨🇳 我们的足迹")
+    st.caption(f"当前旅行家: {user_info['name']} | 🚩 插旗占领每一座城市")
 
     # --- 0. 连接 R2 ---
     if "cloudflare" not in st.secrets:
@@ -59,93 +59,110 @@ def page_travel_map(user_info):
     # --- 2. 3D 地图展示区 ---
     locations = get_locations()
     
-    # 构造数据
     if not locations:
-        # 如果没有数据，给个演示点 (天安门)，防止报错，同时也为了展示效果
-        df = pd.DataFrame([{"name": "北京 (演示)", "lat": 39.9042, "lon": 116.4074, "note": "请添加你的足迹", "user": "System"}])
+        df = pd.DataFrame([{"name": "北京 (演示)", "lat": 39.9042, "lon": 116.4074, "note": "请添加足迹", "user": "System"}])
         is_demo = True
     else:
         df = pd.DataFrame(locations)
         is_demo = False
+        
+    # 🔥 关键修改：给数据加一列 icon，统一为红旗
+    # 你也可以根据不同情况换成别的，比如 "📍", "🏡", "🌟"
+    df["icon"] = "🚩"
 
-    # 🌟 图层 1: 中国底座层 (GeoJsonLayer)
-    # 这就是让地图变成“3D沙盘”的关键
+    # 🌟 图层 1: 中国底座 (保持不变，厚度 50km)
     china_layer = pdk.Layer(
         "GeoJsonLayer",
         data=CHINA_GEOJSON_URL,
-        opacity=0.8,
-        stroked=True,       # 显示边界线
-        filled=True,        # 填充颜色
-        extruded=True,      # 🔥 开启 3D 拔高效果
-        wireframe=True,     # 显示网格线，增加科技感
-        get_elevation=50000,# 每个省份拔高 50km，形成板块感
-        get_fill_color=[30, 41, 59],   # 板块颜色 (深蓝灰色)
-        get_line_color=[255, 255, 255],# 边界线颜色 (白色)
-        pickable=True,      # 允许鼠标悬停查看省份
-    )
-
-    # 🌟 图层 2: 足迹立柱层 (ColumnLayer)
-    # 你的打卡点
-    footprint_layer = pdk.Layer(
-        "ColumnLayer",
-        data=df,
-        get_position='[lon, lat]',
-        get_elevation=150000,     # 立柱高度 150km (要比底座高，才能突出来)
-        radius=15000,             # 立柱粗细
-        elevation_scale=1,
-        get_fill_color=[255, 75, 75, 255], # 亮红色
+        opacity=0.9,
+        stroked=True,
+        filled=True,
+        extruded=True,      # 3D 挤压
+        wireframe=True,
+        get_elevation=50000,# 地图厚度 50km
+        get_fill_color=[30, 41, 59],
+        get_line_color=[200, 200, 200],
         pickable=True,
-        auto_highlight=True,
     )
 
-    # 🌟 视角设定
+    # 🌟 图层 2: 旗子层 (TextLayer)
+    # 我们用 TextLayer 渲染 Emoji，并把它放在底座之上
+    flag_layer = pdk.Layer(
+        "TextLayer",
+        data=df,
+        # 🔥 坐标 [经度, 纬度, 高度]
+        # 高度设为 60000 (60km)，比地图厚度(50km)稍微高一点点，这样旗子就像插在表面一样
+        get_position='[lon, lat, 60000]', 
+        get_text='icon',      # 显示的内容是 icon 列 ("🚩")
+        get_size=40,            # 旗子大小
+        get_color=[255, 255, 255], # 这里的颜色通常不影响 Emoji 的原色
+        get_angle=0,
+        get_text_anchor='"middle"',
+        get_alignment_baseline='"bottom"', # 让旗杆底部对准坐标点
+        billboard=True,         # 🔥 关键：让旗子永远面向屏幕 (2D效果)，不会躺在地上
+        pickable=True,
+    )
+    
+    # 🌟 图层 3: 地名标签 (可选，让它显示在旗子上方)
+    label_layer = pdk.Layer(
+        "TextLayer",
+        data=df,
+        get_position='[lon, lat, 75000]', # 比旗子再高一点
+        get_text='name',
+        get_size=15,
+        get_color=[255, 255, 255],
+        get_text_anchor='"middle"',
+        get_alignment_baseline='"bottom"',
+        billboard=True,
+    )
+
+    # 视角设定
     view_state = pdk.ViewState(
-        latitude=34.0,      # 中国中心
+        latitude=34.0,
         longitude=105.0,
-        zoom=3.2,           # 缩放大小
-        pitch=50,           # 倾斜角度
+        zoom=3.2,
+        pitch=45, 
         bearing=0
     )
 
-    # 渲染地图
     st.pydeck_chart(pdk.Deck(
-        layers=[china_layer, footprint_layer], # 叠加两层
+        layers=[china_layer, flag_layer, label_layer], # 叠加三层：底座、旗子、地名
         initial_view_state=view_state,
-        map_style=None,     # 🔥 关键：设为 None，移除原本的世界地图背景，只剩黑底
-        tooltip={"text": "{name}\n📌 {note}\n👤 {user}"} # 鼠标悬停显示
+        map_style=None,
+        tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
     ))
 
     if is_demo:
-        st.info("👆 这是 3D 中国底座演示。请在下方添加你的真实足迹，点亮地图！")
+        st.info("👆 演示模式。快添加你的第一个真实坐标，插上属于你的旗帜！")
     else:
-        st.success(f"🚩 已在祖国大地上插旗 **{len(locations)}** 处！(右键拖动可旋转模型)")
+        st.success(f"🚩 已插旗 **{len(locations)}** 处！")
 
     st.divider()
 
-    # --- 3. 管理区 (逻辑不变) ---
+    # --- 3. 管理区 ---
     is_admin = (user_info["role"] == "admin")
     col_add, col_list = st.columns([1, 1.5])
 
     with col_add:
         if is_admin:
             with st.container(border=True):
-                st.subheader("➕ 3D 插旗")
-                st.markdown("<small>右键地图获取 (纬度, 经度)</small>", unsafe_allow_html=True)
+                st.subheader("➕ 插旗行动")
+                st.markdown("<small>右键地图获取坐标</small>", unsafe_allow_html=True)
                 with st.form("add_loc_form"):
-                    loc_name = st.text_input("地点", placeholder="例如: 西安")
+                    loc_name = st.text_input("城市名", placeholder="例如: 长沙")
                     c1, c2 = st.columns(2)
-                    with c1: lat = st.number_input("纬度", format="%.4f", value=34.3416)
-                    with c2: lon = st.number_input("经度", format="%.4f", value=108.9398)
-                    loc_note = st.text_input("备注", placeholder="兵马俑")
-                    if st.form_submit_button("📍 立柱打卡", use_container_width=True):
+                    with c1: lat = st.number_input("纬度", format="%.4f", value=28.2282)
+                    with c2: lon = st.number_input("经度", format="%.4f", value=112.9388)
+                    loc_note = st.text_input("备注", placeholder="茶颜悦色")
+                    if st.form_submit_button("🚩 插旗", use_container_width=True):
                         if loc_name:
                             add_location(loc_name, lat, lon, loc_note)
                             st.rerun()
         else:
-            st.info("🔒 管理员可添加地点")
+            st.info("🔒 只有管理员可以插旗")
 
     with col_list:
-        st.subheader("📝 足迹清单")
+        st.subheader("📝 清单")
         if locations:
             for idx, loc in enumerate(reversed(locations)):
                 original_idx = len(locations) - 1 - idx
