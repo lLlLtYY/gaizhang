@@ -22,7 +22,7 @@ SCORES = {
 }
 
 def page_game(user_info):
-    st.header("🎰 幸运老虎机")
+    st.header("🎰 幸运老虎机 (原生版)")
     st.caption(f"当前玩家: {user_info['name']} | 纯运气游戏，自动记录最高分！")
 
     # --- 0. 连接 R2 ---
@@ -50,7 +50,8 @@ def page_game(user_info):
         except: return {}
 
     def update_score(username, score):
-        # 记录单次赢得的最大金额 (High Score)
+        # 老虎机是累积积分制？还是单次最高分？
+        # 这里我们做成：记录单次赢得的最大金额 (High Score)
         data = get_leaderboard()
         current_best = data.get(username, 0)
         
@@ -130,7 +131,7 @@ def page_game(user_info):
                 st.divider()
                 if final_score > 0:
                     st.success(msg)
-                    # 🔥 自动上传分数 (后端直接处理，100%成功) 🔥
+                    # 🔥 自动上传分数 🔥
                     is_new, best = update_score(user_info['name'], final_score)
                     if is_new:
                         st.toast(f"破纪录了！新高分: {best}", icon="🏆")
