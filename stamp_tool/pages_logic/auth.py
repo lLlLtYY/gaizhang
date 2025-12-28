@@ -12,7 +12,7 @@ def get_current_user():
     
     # 1. 获取用户名输入
     # key="login_user" 会自动保持状态，不会一刷新就没
-    username = st.sidebar.text_input("请输入您的昵称", key="login_user", placeholder="例如: 小王子")
+    username = st.sidebar.text_input("请输入您的昵称", key="login_user", placeholder="例如: 123")
     
     # 2. 定义管理员名单 (只有这些人有权限修改)
     # ⚠️ 请在这里修改成你们真正的昵称！
@@ -29,3 +29,4 @@ def get_current_user():
         st.sidebar.warning("☁️ 未登录 (仅供浏览)")
         
     return username, is_admin
+
