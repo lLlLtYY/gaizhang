@@ -1,179 +1,348 @@
 import streamlit as st
-import boto3
-import json
-import random
-import time
-
-# 排行榜文件
-LEADERBOARD_FILE = "slots_leaderboard.json"
+import streamlit.components.v1 as components
 
 # ==========================================
-# 💎 游戏核心配置
+# 1. 游戏代码仓库 (纯 HTML/JS 实现)
 # ==========================================
-# 图标池：越靠后的越稀有，分数越高
-ITEMS = ["🍎", "🍋", "🍒", "⭐", "💎", "👑"]
-SCORES = {
-    "🍎": 10,  # 苹果: 10分
-    "🍋": 20,  # 柠檬: 20分
-    "🍒": 50,  # 樱桃: 50分
-    "⭐": 100, # 星星: 100分
-    "💎": 500, # 钻石: 500分
-    "👑": 1000 # 皇冠: 1000分 (大奖)
-}
+
+# 🐦 像素鸟 HTML
+FLAPPY_BIRD_HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+    body { margin: 0; padding: 0; background: #333; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: Arial; }
+    canvas { border: 4px solid #fff; border-radius: 8px; box-shadow: 0 0 20px rgba(0,0,0,0.5); background: #70c5ce; }
+</style>
+</head>
+<body>
+<canvas id="canvas" width="320" height="480"></canvas>
+<script>
+    const cvs = document.getElementById("canvas");
+    const ctx = cvs.getContext("2d");
+    
+    let frames = 0;
+    const DEGREE = Math.PI/180;
+    
+    const bg = { draw : function(){ ctx.fillStyle = "#70c5ce"; ctx.fillRect(0,0,cvs.width,cvs.height); ctx.fillStyle="#ded895"; ctx.fillRect(0,cvs.height-50,cvs.width,50); } }
+    
+    const bird = {
+        x : 50, y : 150, radius : 12, speed : 0, gravity : 0.25, jump : 4.6,
+        draw : function(){ ctx.fillStyle = "#FFD700"; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle="#fff"; ctx.stroke(); },
+        flap : function(){ this.speed = -this.jump; },
+        update : function(){
+            this.speed += this.gravity; this.y += this.speed;
+            if(this.y + this.radius >= cvs.height - 50){ this.y = cvs.height - 50 - this.radius; state.current = state.over; }
+        }
+    }
+    
+    const pipes = {
+        position : [], w : 50, h : 150, gap : 100, dx : 2,
+        draw : function(){
+            for(let i=0; i<this.position.length; i++){
+                let p = this.position[i];
+                let bottomY = p.y + this.h + this.gap;
+                ctx.fillStyle = "#2E8B57";
+                ctx.fillRect(p.x, 0, this.w, this.h+p.y);
+                ctx.fillRect(p.x, bottomY, this.w, cvs.height-bottomY-50);
+            }
+        },
+        update : function(){
+            if(frames%100 == 0) this.position.push({x:cvs.width, y:Math.floor(Math.random()*200)-100});
+            for(let i=0; i<this.position.length; i++){
+                let p = this.position[i];
+                p.x -= this.dx;
+                if(bird.x+bird.radius > p.x && bird.x-bird.radius < p.x+this.w){
+                    if(bird.y-bird.radius < p.y+this.h || bird.y+bird.radius > p.y+this.h+this.gap){ state.current = state.over; }
+                }
+                if(p.x+this.w <= 0) this.position.shift();
+            }
+        },
+        reset : function(){ this.position = []; }
+    }
+    
+    const state = { current: 0, getReady: 0, game: 1, over: 2 };
+    
+    function clickHandler(){
+        switch(state.current){
+            case state.getReady: state.current = state.game; break;
+            case state.game: bird.flap(); break;
+            case state.over: bird.y = 150; bird.speed = 0; pipes.reset(); state.current = state.getReady; break;
+        }
+    }
+    
+    cvs.addEventListener("click", clickHandler);
+    window.addEventListener("keydown", function(e){ if(e.code=="Space") clickHandler(); });
+    
+    function loop(){
+        bg.draw();
+        if(state.current == state.game){ pipes.draw(); pipes.update(); }
+        bird.draw();
+        if(state.current == state.game) bird.update();
+        
+        ctx.fillStyle = "#FFF"; ctx.font = "30px Arial"; ctx.textAlign="center";
+        if(state.current == state.getReady) ctx.fillText("点击起飞", cvs.width/2, 200);
+        if(state.current == state.over) ctx.fillText("游戏结束 (点我重开)", cvs.width/2, 200);
+        
+        frames++;
+        requestAnimationFrame(loop);
+    }
+    loop();
+</script>
+</body>
+</html>
+"""
+
+# 🐍 贪吃蛇 HTML
+SNAKE_HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+    body { background: #222; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; color: white; font-family: sans-serif; }
+    canvas { border: 2px solid #555; background: #000; box-shadow: 0 0 20px rgba(0,255,0,0.2); }
+    h3 { position: absolute; top: 10px; color: #888; }
+</style>
+</head>
+<body>
+<h3>方向键控制 | 吃到自己死</h3>
+<canvas id="game" width="400" height="400"></canvas>
+<script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    
+    let speed = 7;
+    let tileCount = 20;
+    let tileSize = canvas.width / tileCount - 2;
+    let headX = 10; let headY = 10;
+    let appleX = 5; let appleY = 5;
+    let xVelocity = 0; let yVelocity = 0;
+    
+    const snakeParts = [];
+    let tailLength = 2;
+    
+    function drawGame() {
+        changeSnakePosition();
+        let result = isGameOver();
+        if(result) return;
+        
+        clearScreen();
+        checkAppleCollision();
+        drawApple();
+        drawSnake();
+        setTimeout(drawGame, 1000/ speed);
+    }
+    
+    function isGameOver() {
+        let gameOver = false;
+        if(xVelocity===0 && yVelocity===0) return false;
+        
+        if(headX < 0 || headX === tileCount || headY < 0 || headY === tileCount) gameOver = true;
+        for(let i=0; i<snakeParts.length; i++){
+            let part = snakeParts[i];
+            if(part.x === headX && part.y === headY) gameOver = true;
+        }
+        
+        if (gameOver) {
+            ctx.fillStyle = "white"; ctx.font = "50px Verdana";
+            ctx.fillText("Game Over!", canvas.width / 6.5, canvas.height / 2);
+            ctx.font = "20px Verdana";
+            ctx.fillText("刷新网页重来", canvas.width / 3.5, canvas.height / 2 + 40);
+        }
+        return gameOver;
+    }
+    
+    function clearScreen() {
+        ctx.fillStyle = 'black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    }
+    
+    function drawSnake() {
+        ctx.fillStyle = 'green';
+        for(let i=0; i<snakeParts.length; i++){
+            let part = snakeParts[i];
+            ctx.fillRect(part.x * tileCount, part.y * tileCount, tileSize, tileSize);
+        }
+        snakeParts.push(new SnakePart(headX, headY));
+        while (snakeParts.length > tailLength) { snakeParts.shift(); }
+        ctx.fillStyle = 'orange';
+        ctx.fillRect(headX * tileCount, headY * tileCount, tileSize, tileSize);
+    }
+    
+    function drawApple() {
+        ctx.fillStyle = "red";
+        ctx.fillRect(appleX* tileCount, appleY* tileCount, tileSize, tileSize);
+    }
+    
+    function checkAppleCollision() {
+        if(appleX === headX && appleY === headY) {
+            appleX = Math.floor(Math.random() * tileCount);
+            appleY = Math.floor(Math.random() * tileCount);
+            tailLength++;
+            speed += 0.2;
+        }
+    }
+    
+    function changeSnakePosition() { headX += xVelocity; headY += yVelocity; }
+    
+    document.body.addEventListener('keydown', keyDown);
+    function keyDown(event) {
+        // Up
+        if(event.keyCode == 38) { if(yVelocity == 1) return; yVelocity = -1; xVelocity = 0; }
+        // Down
+        if(event.keyCode == 40) { if(yVelocity == -1) return; yVelocity = 1; xVelocity = 0; }
+        // Left
+        if(event.keyCode == 37) { if(xVelocity == 1) return; yVelocity = 0; xVelocity = -1; }
+        // Right
+        if(event.keyCode == 39) { if(xVelocity == -1) return; yVelocity = 0; xVelocity = 1; }
+    }
+    
+    class SnakePart{ constructor(x, y){ this.x = x; this.y = y; } }
+    
+    drawGame();
+</script>
+</body>
+</html>
+"""
+
+# 🧱 打砖块 HTML
+BREAKOUT_HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+    body { background: #1a1a1a; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+    canvas { background: #eee; border-radius: 4px; box-shadow: 0 0 20px #000; }
+</style>
+</head>
+<body>
+<canvas id="myCanvas" width="480" height="320"></canvas>
+<script>
+    var canvas = document.getElementById("myCanvas");
+    var ctx = canvas.getContext("2d");
+    var ballRadius = 10;
+    var x = canvas.width/2; var y = canvas.height-30;
+    var dx = 2; var dy = -2;
+    var paddleHeight = 10; var paddleWidth = 75;
+    var paddleX = (canvas.width-paddleWidth)/2;
+    var rightPressed = false; var leftPressed = false;
+    
+    var brickRowCount = 3; var brickColumnCount = 5;
+    var brickWidth = 75; var brickHeight = 20;
+    var brickPadding = 10; var brickOffsetTop = 30; var brickOffsetLeft = 30;
+    
+    var bricks = [];
+    for(var c=0; c<brickColumnCount; c++) {
+        bricks[c] = [];
+        for(var r=0; r<brickRowCount; r++) { bricks[c][r] = { x: 0, y: 0, status: 1 }; }
+    }
+    
+    document.addEventListener("keydown", keyDownHandler, false);
+    document.addEventListener("keyup", keyUpHandler, false);
+    document.addEventListener("mousemove", mouseMoveHandler, false);
+    
+    function keyDownHandler(e) {
+        if(e.code  == "ArrowRight") rightPressed = true;
+        else if(e.code == 'ArrowLeft') leftPressed = true;
+    }
+    function keyUpHandler(e) {
+        if(e.code == 'ArrowRight') rightPressed = false;
+        else if(e.code == 'ArrowLeft') leftPressed = false;
+    }
+    function mouseMoveHandler(e) {
+        var relativeX = e.clientX - canvas.offsetLeft;
+        if(relativeX > 0 && relativeX < canvas.width) {
+            paddleX = relativeX - paddleWidth/2;
+        }
+    }
+    
+    function drawBall() {
+        ctx.beginPath(); ctx.arc(x, y, ballRadius, 0, Math.PI*2);
+        ctx.fillStyle = "#0095DD"; ctx.fill(); ctx.closePath();
+    }
+    function drawPaddle() {
+        ctx.beginPath(); ctx.rect(paddleX, canvas.height-paddleHeight, paddleWidth, paddleHeight);
+        ctx.fillStyle = "#0095DD"; ctx.fill(); ctx.closePath();
+    }
+    function drawBricks() {
+        for(var c=0; c<brickColumnCount; c++) {
+            for(var r=0; r<brickRowCount; r++) {
+                if(bricks[c][r].status == 1) {
+                    var brickX = (c*(brickWidth+brickPadding))+brickOffsetLeft;
+                    var brickY = (r*(brickHeight+brickPadding))+brickOffsetTop;
+                    bricks[c][r].x = brickX; bricks[c][r].y = brickY;
+                    ctx.beginPath();
+                    ctx.rect(brickX, brickY, brickWidth, brickHeight);
+                    ctx.fillStyle = "#FF6B6B"; ctx.fill(); ctx.closePath();
+                }
+            }
+        }
+    }
+    
+    function collisionDetection() {
+        for(var c=0; c<brickColumnCount; c++) {
+            for(var r=0; r<brickRowCount; r++) {
+                var b = bricks[c][r];
+                if(b.status == 1) {
+                    if(x > b.x && x < b.x+brickWidth && y > b.y && y < b.y+brickHeight) {
+                        dy = -dy; b.status = 0;
+                    }
+                }
+            }
+        }
+    }
+    
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBricks(); drawBall(); drawPaddle(); collisionDetection();
+        
+        if(x + dx > canvas.width-ballRadius || x + dx < ballRadius) { dx = -dx; }
+        if(y + dy < ballRadius) { dy = -dy; }
+        else if(y + dy > canvas.height-ballRadius) {
+            if(x > paddleX && x < paddleX + paddleWidth) { dy = -dy; }
+            else {
+                // Game Over logic (reset)
+                x = canvas.width/2; y = canvas.height-30; dx = 2; dy = -2; paddleX = (canvas.width-paddleWidth)/2;
+            }
+        }
+        
+        if(rightPressed && paddleX < canvas.width-paddleWidth) { paddleX += 7; }
+        else if(leftPressed && paddleX > 0) { paddleX -= 7; }
+        
+        x += dx; y += dy;
+        requestAnimationFrame(draw);
+    }
+    draw();
+</script>
+</body>
+</html>
+"""
+
+# ==========================================
+# 2. Python 页面主逻辑
+# ==========================================
 
 def page_game(user_info):
-    st.header("🎰 幸运老虎机 (原生版)")
-    st.caption(f"当前玩家: {user_info['name']} | 纯运气游戏，自动记录最高分！")
-
-    # --- 0. 连接 R2 ---
-    if "cloudflare" not in st.secrets:
-        st.error("❌ Secrets 配置缺失")
-        return
-
-    bucket_name = st.secrets["cloudflare"]["bucket_name"]
-
-    @st.cache_resource
-    def get_s3_client():
-        return boto3.client(
-            's3',
-            endpoint_url=st.secrets["cloudflare"]["endpoint_url"],
-            aws_access_key_id=st.secrets["cloudflare"]["access_key_id"],
-            aws_secret_access_key=st.secrets["cloudflare"]["secret_access_key"]
-        )
-    s3 = get_s3_client()
-
-    # --- 1. 排行榜逻辑 ---
-    def get_leaderboard():
-        try:
-            obj = s3.get_object(Bucket=bucket_name, Key=LEADERBOARD_FILE)
-            return json.loads(obj['Body'].read().decode('utf-8'))
-        except: return {}
-
-    def update_score(username, score):
-        # 老虎机是累积积分制？还是单次最高分？
-        # 这里我们做成：记录单次赢得的最大金额 (High Score)
-        data = get_leaderboard()
-        current_best = data.get(username, 0)
-        
-        if score > current_best:
-            data[username] = score
-            try:
-                s3.put_object(
-                    Bucket=bucket_name, Key=LEADERBOARD_FILE,
-                    Body=json.dumps(data, ensure_ascii=False).encode('utf-8'),
-                    ContentType='application/json'
-                )
-                return True, score
-            except: return False, current_best
-        return False, current_best
-
-    # --- 2. 游戏界面 ---
+    st.header("🎮 摸鱼游戏厅")
+    st.caption(f"欢迎玩家：{user_info['name']} | 放松一下，不记录分数")
     
-    col_game, col_rank = st.columns([1.5, 1])
-
-    with col_game:
-        with st.container(border=True):
-            st.markdown("### 🕹️ 点击启动")
-            
-            # 使用3个空的占位符来显示滚轮
-            c1, c2, c3 = st.columns(3)
-            with c1: slot1 = st.empty()
-            with c2: slot2 = st.empty()
-            with c3: slot3 = st.empty()
-            
-            # 默认显示
-            slot1.markdown("<h1 style='text-align: center;'>❓</h1>", unsafe_allow_html=True)
-            slot2.markdown("<h1 style='text-align: center;'>❓</h1>", unsafe_allow_html=True)
-            slot3.markdown("<h1 style='text-align: center;'>❓</h1>", unsafe_allow_html=True)
-
-            # 启动按钮
-            if st.button("🚀 搏一搏 (Start)", type="primary", use_container_width=True):
-                # 动画效果：假装在滚动
-                for _ in range(5):
-                    slot1.markdown(f"<h1 style='text-align: center;'>{random.choice(ITEMS)}</h1>", unsafe_allow_html=True)
-                    slot2.markdown(f"<h1 style='text-align: center;'>{random.choice(ITEMS)}</h1>", unsafe_allow_html=True)
-                    slot3.markdown(f"<h1 style='text-align: center;'>{random.choice(ITEMS)}</h1>", unsafe_allow_html=True)
-                    time.sleep(0.1)
-                
-                # 生成最终结果 (加权随机，让大奖难一点)
-                # 权重: 苹果(40%), 柠檬(30%), 樱桃(15%), 星星(10%), 钻石(4%), 皇冠(1%)
-                weights = [40, 30, 15, 10, 4, 1]
-                
-                res1 = random.choices(ITEMS, weights=weights, k=1)[0]
-                res2 = random.choices(ITEMS, weights=weights, k=1)[0]
-                res3 = random.choices(ITEMS, weights=weights, k=1)[0]
-                
-                # 显示最终结果
-                slot1.markdown(f"<h1 style='text-align: center;'>{res1}</h1>", unsafe_allow_html=True)
-                slot2.markdown(f"<h1 style='text-align: center;'>{res2}</h1>", unsafe_allow_html=True)
-                slot3.markdown(f"<h1 style='text-align: center;'>{res3}</h1>", unsafe_allow_html=True)
-                
-                # 结算逻辑
-                final_score = 0
-                msg = ""
-                
-                # 情况A: 三个一样 (大奖)
-                if res1 == res2 == res3:
-                    final_score = SCORES[res1] * 10 # 翻10倍
-                    msg = f"🎉 **天选之子！** 3个 {res1} 连线！得分: {final_score}"
-                    st.balloons()
-                    
-                # 情况B: 两个一样 (小奖)
-                elif res1 == res2 or res2 == res3 or res1 == res3:
-                    # 找出是哪个重复了
-                    target = res1 if res1 == res2 else res3
-                    final_score = SCORES[target] * 2 # 翻2倍
-                    msg = f"✨ **运气不错！** 2个 {target} 连线！得分: {final_score}"
-                
-                else:
-                    msg = "💨 **遗憾错过...** 再试一次吧！"
-
-                st.divider()
-                if final_score > 0:
-                    st.success(msg)
-                    # 🔥 自动上传分数 🔥
-                    is_new, best = update_score(user_info['name'], final_score)
-                    if is_new:
-                        st.toast(f"破纪录了！新高分: {best}", icon="🏆")
-                    else:
-                        st.caption(f"本次得分: {final_score} (你的历史最高: {best})")
-                else:
-                    st.warning(msg)
-
-    # --- 3. 排行榜 ---
-    with col_rank:
-        st.subheader("🏆 欧皇排行榜")
-        st.caption("比比谁的手气最旺")
-        
-        data = get_leaderboard()
-        if data:
-            # 排序
-            sorted_rank = sorted(data.items(), key=lambda item: item[1], reverse=True)
-            
-            for idx, (name, score) in enumerate(sorted_rank):
-                rank_num = idx + 1
-                medal = "💎"
-                if rank_num == 1: medal = "🥇"
-                elif rank_num == 2: medal = "🥈"
-                elif rank_num == 3: medal = "🥉"
-                
-                bg = "#f0f2f6"
-                if name == user_info['name']: bg = "#FFF0F5" # 粉色高亮
-
-                st.markdown(f"""
-                <div style="background-color:{bg}; padding:10px; border-radius:8px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-weight:bold;">{medal} {rank_num}. {name}</span>
-                    <span style="color:#FF4B4B; font-weight:bold;">{score} 分</span>
-                </div>
-                """, unsafe_allow_html=True)
-        else:
-            st.info("还没有人中奖，快来拿第一！")
-            
+    # 游戏选择器
+    game_choice = st.selectbox(
+        "选择你想玩的游戏：",
+        ["🐦 像素鸟 (Flappy Bird)", "🐍 贪吃蛇 (Snake)", "🧱 打砖块 (Breakout)"]
+    )
+    
     st.divider()
-    st.markdown("""
-    **💰 赔率表：**
-    * 3个 👑 = **10,000分** (究极大奖)
-    * 3个 💎 = **5,000分**
-    * 3个 🍎 = **100分**
-    * 2个 相同 = 对应基础分 x2
-    """)
+    
+    # 根据选择显示对应的游戏
+    if game_choice == "🐦 像素鸟 (Flappy Bird)":
+        st.info("👉 电脑端：空格键或鼠标点击起飞 | 📱 手机端：点击屏幕")
+        # 使用 height=520 确保显示完整
+        components.html(FLAPPY_BIRD_HTML, height=520)
+        
+    elif game_choice == "🐍 贪吃蛇 (Snake)":
+        st.info("👉 电脑端：使用方向键 (⬆️⬇️⬅️➡️) 控制移动")
+        components.html(SNAKE_HTML, height=450)
+        
+    elif game_choice == "🧱 打砖块 (Breakout)":
+        st.info("👉 电脑端：移动鼠标 或 使用左右方向键 (⬅️➡️) 接球")
+        components.html(BREAKOUT_HTML, height=360)
