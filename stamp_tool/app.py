@@ -8,7 +8,7 @@ from pages_logic.guestbook import page_guestbook
 from pages_logic.admin_dashboard import page_admin_dashboard
 from pages_logic.game import page_game 
 from pages_logic.travel_map import page_travel_map  # 👈 1. 导入地图模块
-from pages_logic.decision import page_decision_maker # 如果你之前加了决策转盘，记得也留着
+#from pages_logic.decision import page_decision_maker # 如果你之前加了决策转盘，记得也留着
 
 # 全局配置
 st.set_page_config(page_title="多功能云端助手", page_icon="☁️", layout="wide")
@@ -61,3 +61,4 @@ if user_info:
         page_game(user_info)
     elif page == "🌍 足迹地图": # 👈 路由处理
         page_travel_map(user_info)
+
