@@ -4,7 +4,8 @@ from streamlit_calendar import calendar
 import datetime
 import json
 
-def page_cloud_gallery():
+# 注意：这里接收了一个新参数 is_admin
+def page_cloud_gallery(is_admin):
     # --- 0. 基础配置 ---
     if "cloudflare" not in st.secrets:
         st.error("❌ 请先配置 Secrets！")
@@ -26,7 +27,7 @@ def page_cloud_gallery():
     if "selected_date" not in st.session_state:
         st.session_state["selected_date"] = None
 
-    # --- 2. 修复工具函数 ---
+    # --- 2. 工具函数 ---
     def fix_timezone_bug(iso_timestamp):
         if not iso_timestamp: return None
         try:
@@ -55,7 +56,7 @@ def page_cloud_gallery():
     active_dates = get_existing_dates()
 
     # ==========================================
-    # 🔘 顶部控制区
+    # 🔘 顶部日历区 (所有人可见)
     # ==========================================
     
     col_ctrl, col_info = st.columns([1, 3])
@@ -109,7 +110,7 @@ def page_cloud_gallery():
     st.divider()
 
     # ==========================================
-    # 📝 每日留言区 (已升级为粉色定制版)
+    # 📝 每日留言区 (带权限控制)
     # ==========================================
     
     if st.session_state["selected_date"]:
@@ -117,7 +118,7 @@ def page_cloud_gallery():
         folder_prefix = f"{current_date}/"
         comment_key = f"{folder_prefix}daily_comments.json"
 
-        # 读取数据
+        # 读取 (所有人都能读取)
         default_data = {"boy": "", "girl": ""}
         current_comments = default_data
         try:
@@ -127,36 +128,29 @@ def page_cloud_gallery():
         except Exception:
             pass
 
-        st.markdown(f"#### 💌 {current_date} ")
+        st.markdown(f"#### 💌 {current_date} 的悄悄话")
         
         c_boy, c_girl = st.columns(2)
         
-        # --- 男生板块 (保持蓝色 info) ---
+        # 权限控制逻辑：如果不是 admin，就把输入框设为 disabled (只读)
+        disable_input = not is_admin
+
         with c_boy:
-            st.info("超级无敌宇宙第一帅帅帅啊啊啊啊啊啊啊：")
+            st.info("超级无敌宇宙第一帅帅帅啊啊啊啊啊啊 ：")
             boy_text = st.text_area(
                 "Boy", 
                 value=current_comments.get("boy", ""), 
                 height=120, 
                 key=f"boy_txt_{current_date}",
                 label_visibility="collapsed",
-                placeholder="今天想对她说点什么..."
+                placeholder="今天想对她说点什么..." if is_admin else "暂无留言",
+                disabled=disable_input # 🔒 只有管理员能编辑
             )
 
-        # --- 🌸 女生板块 (CSS 定制粉色版) ---
         with c_girl:
-            # 这里不用 st.success(绿色) 了，改用 HTML 手写一个粉色框
             st.markdown("""
-            <div style="
-                background-color: #FFEFF2; 
-                padding: 16px; 
-                border-radius: 8px; 
-                border: 1px solid #FF9EAA; 
-                color: #FF4B4B; 
-                margin-bottom: 10px;
-                font-size: 1rem;
-            ">
-                <strong>水仙大人：</strong>
+            <div style="background-color: #FFEFF2; padding: 16px; border-radius: 8px; border: 1px solid #FF9EAA; color: #FF4B4B; margin-bottom: 10px; font-size: 1rem;">
+                <strong>水仙大人 ：</strong>
             </div>
             """, unsafe_allow_html=True)
             
@@ -166,46 +160,48 @@ def page_cloud_gallery():
                 height=120, 
                 key=f"girl_txt_{current_date}",
                 label_visibility="collapsed",
-                placeholder="记录下今天的心情吧..."
+                placeholder="记录下今天的心情吧..." if is_admin else "暂无留言",
+                disabled=disable_input # 🔒 只有管理员能编辑
             )
 
-        # 保存按钮
-        if st.button("💾 保存今天的留言", type="primary", use_container_width=True):
-            new_data = {
-                "boy": boy_text,
-                "girl": girl_text,
-                "date": current_date
-            }
-            json_str = json.dumps(new_data, ensure_ascii=False)
-            try:
-                s3.put_object(
-                    Bucket=bucket_name, 
-                    Key=comment_key, 
-                    Body=json_str.encode('utf-8'),
-                    ContentType='application/json'
-                )
-                st.toast("✅ 留言已保存！", icon="💕")
-            except Exception as e:
-                st.error(f"保存失败: {e}")
+        # 🔒 保存按钮：只有管理员能看到
+        if is_admin:
+            if st.button("💾 保存今天的留言", type="primary", use_container_width=True):
+                new_data = {
+                    "boy": boy_text,
+                    "girl": girl_text,
+                    "date": current_date
+                }
+                json_str = json.dumps(new_data, ensure_ascii=False)
+                try:
+                    s3.put_object(Bucket=bucket_name, Key=comment_key, Body=json_str.encode('utf-8'), ContentType='application/json')
+                    st.toast("✅ 留言已保存！", icon="💕")
+                except Exception as e:
+                    st.error(f"保存失败: {e}")
+        else:
+            # 访客提示
+            st.caption("🔒 登录指定账号后可编辑留言")
 
         st.divider()
 
         # ==========================================
-        # 📸 照片墙区域
+        # 📸 照片墙区域 (带权限控制)
         # ==========================================
         try:
             response = s3.list_objects_v2(Bucket=bucket_name, Prefix=folder_prefix)
             
-            with st.expander(f"➕ 添加照片", expanded=False):
-                uploaded_files = st.file_uploader("选择照片", type=["jpg", "png", "jpeg"], accept_multiple_files=True, key=f"up_{current_date}")
-                if uploaded_files:
-                    if st.button("开始上传", type="primary"):
-                        bar = st.progress(0)
-                        for i, f in enumerate(uploaded_files):
-                            s3.upload_fileobj(f, bucket_name, f"{folder_prefix}{f.name}")
-                            bar.progress((i+1)/len(uploaded_files))
-                        st.success("上传完成")
-                        st.rerun()
+            # 🔒 上传框：只有管理员能看到
+            if is_admin:
+                with st.expander(f"➕ 添加照片", expanded=False):
+                    uploaded_files = st.file_uploader("选择照片", type=["jpg", "png", "jpeg"], accept_multiple_files=True, key=f"up_{current_date}")
+                    if uploaded_files:
+                        if st.button("开始上传", type="primary"):
+                            bar = st.progress(0)
+                            for i, f in enumerate(uploaded_files):
+                                s3.upload_fileobj(f, bucket_name, f"{folder_prefix}{f.name}")
+                                bar.progress((i+1)/len(uploaded_files))
+                            st.success("上传完成")
+                            st.rerun()
 
             valid_files = []
             if 'Contents' in response:
@@ -223,15 +219,18 @@ def page_cloud_gallery():
                             file_obj = s3.get_object(Bucket=bucket_name, Key=file_key)
                             img_data = file_obj['Body'].read()
                             st.image(img_data, use_container_width=True)
-                            with st.popover("⚙️"):
-                                st.download_button("⬇️", img_data, file_name=file_key.split('/')[-1])
-                                if st.button("🗑️", key=f"del_{file_key}"):
-                                    s3.delete_object(Bucket=bucket_name, Key=file_key)
-                                    st.rerun()
+                            
+                            # 🔒 只有管理员能看到下载和删除按钮
+                            if is_admin:
+                                with st.popover("⚙️"):
+                                    st.download_button("⬇️", img_data, file_name=file_key.split('/')[-1])
+                                    if st.button("🗑️", key=f"del_{file_key}"):
+                                        s3.delete_object(Bucket=bucket_name, Key=file_key)
+                                        st.rerun()
                 else:
                     st.info("📸 这一天还没有照片")
             else:
-                st.info("👋 这一天是新的开始，快传张照片吧！")
+                st.info("👋 这一天是新的开始" + ("，快传张照片吧！" if is_admin else "。"))
 
         except Exception as e:
             st.error(str(e))
@@ -243,5 +242,3 @@ def page_cloud_gallery():
             <p>点击上方按钮，回到那一天</p>
         </div>
         """, unsafe_allow_html=True)
-
-
