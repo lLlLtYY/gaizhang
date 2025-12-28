@@ -5,8 +5,9 @@ from pages_logic.auth import get_current_user
 from pages_logic.gallery import page_cloud_gallery
 from pages_logic.stamper import page_stamp_tool
 from pages_logic.guestbook import page_guestbook
-# 导入新写的监控台
 from pages_logic.admin_dashboard import page_admin_dashboard
+# 导入游戏模块
+from pages_logic.game import page_game
 
 # 1. 全局配置
 st.set_page_config(page_title="多功能云端助手", page_icon="☁️", layout="wide")
@@ -32,13 +33,13 @@ if user_info:
 
     st.sidebar.divider()
     
-    # 🌟 动态生成菜单逻辑 🌟
-    # 默认大家都有这三个
-    menu_options = ["💖 恋爱时光轴", "💬 公共留言板", "📝 文档盖章"]
+    # 🌟 菜单配置
+    # 修改点：把原本的 "🎮 休闲小游戏" 改名为 "🐦 像素鸟"
+    menu_options = ["💖 恋爱时光轴", "💬 公共留言板", "🐦 像素鸟", "📝 文档盖章"]
     
-    # 🔒 如果是管理员，偷偷加一个选项
+    # 管理员特权菜单
     if user_info["role"] == "admin":
-        menu_options.append("🛡️ 访客记录") # <--- 只有你能看见
+        menu_options.append("🛡️ 访客记录")
     
     page = st.sidebar.radio("去往:", menu_options)
     
@@ -54,5 +55,7 @@ if user_info:
         page_guestbook(user_info)
         
     elif page == "🛡️ 访客记录":
-        # 只有选了这个（意味着肯定是管理员）才加载这个页面
         page_admin_dashboard()
+        
+    elif page == "🐦 像素鸟": # <--- 记得这里的判断条件也要改名字！
+        page_game(user_info)
