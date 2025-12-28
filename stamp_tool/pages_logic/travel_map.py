@@ -8,8 +8,8 @@ import pydeck as pdk
 MAP_FILE = "travel_footprints.json"
 
 def page_travel_map(user_info):
-    st.header("🌍 我们的足迹 (3D版)")
-    st.caption(f"当前旅行家: {user_info['name']} | 俯瞰我们打下的江山")
+    st.header("🌍 我们的足迹 (卫星地球版)")
+    st.caption(f"当前旅行家: {user_info['name']} | 从太空俯瞰我们的旅程")
 
     # --- 0. 连接 R2 ---
     if "cloudflare" not in st.secrets:
@@ -38,124 +38,102 @@ def page_travel_map(user_info):
 
     def add_location(name, lat, lon, note):
         data = get_locations()
-        new_loc = {
-            "name": name,
-            "lat": float(lat),
-            "lon": float(lon),
-            "note": note,
-            "user": user_info['name']
-        }
+        new_loc = { "name": name, "lat": float(lat), "lon": float(lon), "note": note, "user": user_info['name'] }
         data.append(new_loc)
         try:
-            s3.put_object(
-                Bucket=bucket_name, Key=MAP_FILE,
-                Body=json.dumps(data, ensure_ascii=False).encode('utf-8'),
-                ContentType='application/json'
-            )
+            s3.put_object(Bucket=bucket_name, Key=MAP_FILE, Body=json.dumps(data, ensure_ascii=False).encode('utf-8'), ContentType='application/json')
             return True
-        except Exception as e:
-            st.error(f"保存失败: {e}")
-            return False
+        except: return False
 
     def delete_location(index):
         data = get_locations()
         if 0 <= index < len(data):
             data.pop(index)
-            s3.put_object(
-                Bucket=bucket_name, Key=MAP_FILE,
-                Body=json.dumps(data, ensure_ascii=False).encode('utf-8'),
-                ContentType='application/json'
-            )
+            s3.put_object(Bucket=bucket_name, Key=MAP_FILE, Body=json.dumps(data, ensure_ascii=False).encode('utf-8'), ContentType='application/json')
             return True
         return False
 
-    # --- 2. 3D 地图展示区 (修复了黑屏问题) ---
+    # --- 2. 3D 地球仪展示区 ---
     locations = get_locations()
     df = pd.DataFrame(locations) if locations else pd.DataFrame(columns=["name", "lat", "lon", "note", "user"])
 
-    # 视角设定 (聚焦中国)
+    # 🌟 核心修改 1: 创建卫星图层 (TileLayer)
+    # 使用 Esri 的免费卫星影像，不用 Mapbox Token 也能看真实地貌
+    satellite_layer = pdk.Layer(
+        "TileLayer",
+        data="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        id="satellite-layer",
+    )
+
+    # 🌟 核心修改 2: 标记层 (ScatterplotLayer)
+    # 不用柱子了，改用贴在地球表面的发光红点
+    scatter_layer = pdk.Layer(
+        "ScatterplotLayer",
+        data=df,
+        get_position='[lon, lat]',
+        get_radius=100000,          # 半径 (米)，调大一点以便在太空也能看见
+        get_fill_color=[255, 50, 50, 200], # 半透明红
+        get_line_color=[255, 255, 255, 255], # 白色描边
+        pickable=True,
+        auto_highlight=True,
+    )
+
+    # 🌟 核心修改 3: 地球视角 (GlobeView)
+    # 这就是让地图变圆的关键！
     view_state = pdk.ViewState(
-        latitude=35.0,
-        longitude=105.0,
-        zoom=3.5,
-        pitch=50, 
+        latitude=30.0,
+        longitude=110.0,
+        zoom=1.5,     # 缩放要小，才能看到整个地球
+        pitch=0,
         bearing=0
     )
 
-    layers = []
-    
-    if not df.empty:
-        column_layer = pdk.Layer(
-            "ColumnLayer",
-            data=df,
-            get_position='[lon, lat]',
-            get_elevation=50000,      
-            radius=20000,             
-            elevation_scale=1,
-            get_fill_color=[255, 75, 75, 255], 
-            pickable=True,
-            auto_highlight=True,
-        )
-        layers.append(column_layer)
-
-    # 🔥 关键修改在这里！🔥
-    # 之前是 "mapbox://styles/mapbox/light-v9" (这需要密码)
-    # 现在改为 "light" (这是 Streamlit 免费提供的)
-    # 或者改为 None (使用默认深色底图)
-    
     st.pydeck_chart(pdk.Deck(
-        layers=layers,
+        # 必须声明 views=[pdk.View(type="_GlobeView")] 才能变成球体
+        views=[pdk.View(type="_GlobeView", controller=True)], 
+        layers=[satellite_layer, scatter_layer], # 先画卫星图，再画红点
         initial_view_state=view_state,
-        map_style="light",  # 👈 改成了 "light"，不会黑屏了
-        tooltip={"text": "{name}\n📌 {note}\n👤 {user}"}
+        tooltip={"text": "{name}\n📌 {note}\n👤 {user}"},
+        map_provider=None, # 禁用默认底图，完全使用我们的卫星图层
     ))
 
     if df.empty:
-        st.info("👆 地图加载成功！快在左下方添加第一个坐标吧！")
+        st.info("👆 一个孤独的蓝色星球... 快去添加第一个坐标！")
     else:
-        st.success(f"🚩 已点亮 **{len(locations)}** 个城市！(按住右键可旋转地图)")
+        st.success(f"🚩 已在地球上点亮 **{len(locations)}** 个坐标！(鼠标拖动可旋转地球)")
 
     st.divider()
 
-    # --- 3. 管理区 (逻辑不变) ---
+    # --- 3. 管理区 ---
     is_admin = (user_info["role"] == "admin")
     col_add, col_list = st.columns([1, 1.5])
 
-    # 👉 左边：添加区
     with col_add:
         if is_admin:
             with st.container(border=True):
-                st.subheader("➕ 3D 插旗")
+                st.subheader("➕ 卫星定位")
                 st.markdown("<small>右键地图获取 (纬度, 经度)</small>", unsafe_allow_html=True)
-                
                 with st.form("add_loc_form"):
-                    loc_name = st.text_input("地点名称", placeholder="例如: 杭州")
+                    loc_name = st.text_input("地点", placeholder="例如: 杭州")
                     c1, c2 = st.columns(2)
-                    with c1: lat = st.number_input("纬度 (Lat)", format="%.4f", value=30.2748)
-                    with c2: lon = st.number_input("经度 (Lon)", format="%.4f", value=120.1550)
-                    loc_note = st.text_input("备注", placeholder="西湖边散步")
-                    
-                    if st.form_submit_button("📍 立柱打卡", use_container_width=True):
+                    with c1: lat = st.number_input("纬度", format="%.4f", value=30.2748)
+                    with c2: lon = st.number_input("经度", format="%.4f", value=120.1550)
+                    loc_note = st.text_input("备注", placeholder="西湖")
+                    if st.form_submit_button("📍 标记", use_container_width=True):
                         if loc_name:
-                            if add_location(loc_name, lat, lon, loc_note):
-                                st.success(f"已插旗: {loc_name}")
-                                st.rerun()
-                        else:
-                            st.warning("请填写名称")
+                            add_location(loc_name, lat, lon, loc_note)
+                            st.rerun()
         else:
-            st.info("🔒 只有管理员可以添加新地点。")
+            st.info("🔒 管理员可添加地点")
 
-    # 👉 右边：列表区
     with col_list:
         st.subheader("📝 足迹清单")
         if locations:
             for idx, loc in enumerate(reversed(locations)):
                 original_idx = len(locations) - 1 - idx
                 with st.expander(f"📍 {loc['name']}"):
-                    st.caption(f"备注: {loc['note']} | 记录人: {loc['user']}")
+                    st.caption(f"{loc['note']} | {loc['user']}")
                     if is_admin:
-                        if st.button("🗑️ 拔旗", key=f"del_map_{original_idx}"):
+                        if st.button("🗑️ 删除", key=f"del_{original_idx}"):
                             delete_location(original_idx)
                             st.rerun()
-        else:
-            st.caption("暂无记录")
