@@ -35,7 +35,7 @@ def page_stamp_tool():
         
         if is_pdf:
             pdf_doc = fitz.open(stream=doc_file.read(), filetype="pdf")
-            page = pdf_doc[0]
+            page = pdf_doc[-1]
             pix = page.get_pixmap(dpi=150)
             preview_img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGBA")
         else:
@@ -95,4 +95,5 @@ def page_stamp_tool():
             
             st.download_button("⬇️ 点击下载", output_data, output_name, output_mime)
     else:
+
         st.info("👈 请在左侧上传文件以开始使用")
